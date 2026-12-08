@@ -16,7 +16,7 @@ import Typography from '@mui/material/Typography'
 import { useAuth } from '../authContext.ts'
 import { ExternalLink } from '../components/ExternalLink.tsx'
 import { buildFiles, changedFiles, changedRecords, CONFIG_FILE, configForDraft, configFromText, configText, createMissingExpressions, draftFromFiles, runChecks, usageOf, type Draft } from '../baukasten/generate.ts'
-import { createClient, DEFAULT_TARGET, mergePull, openRemote, projectKey, publish, pullStatus, saveRemote, type PullStatus, type RemoteState } from '../baukasten/github.ts'
+import { createClient, DEFAULT_TARGET, discardRemote, mergePull, openRemote, projectKey, publish, pullStatus, saveRemote, type PullStatus, type RemoteState } from '../baukasten/github.ts'
 import { withEntity, type Config, type EntityKey } from '../baukasten/model.ts'
 import { CheckList, DataWorkspace } from './DataWorkspace.tsx'
 import { ImportPanel } from './ImportPanel.tsx'
@@ -189,6 +189,21 @@ function PublishPanel({ project, remote, onSaved, onReopen }: { project: Project
       setPull(null)
     })
 
+  const discard = () =>
+    run(async () => {
+      const confirmed = window.confirm(
+        `Alles in deinem Arbeitszweig ${remote.branch} Gespeicherte verwerfen${pull ? ` und Pull Request #${pull.number} schließen` : ''}? ` +
+          `Auch noch nicht Gespeichertes geht verloren. Es gilt dann wieder der veröffentlichte Stand.`,
+      )
+      if (!confirmed) {
+        return
+      }
+      setMerged(false)
+      await discardRemote(client, remote)
+      setPull(null)
+      await onReopen()
+    })
+
   return (
     <Stack spacing={1.5}>
       <Typography variant="body2" color="text.secondary">
@@ -203,6 +218,11 @@ function PublishPanel({ project, remote, onSaved, onReopen }: { project: Project
         <Button variant="outlined" size="small" disabled={busy || !remote.onBranch || changed.length > 0 || pull !== null} onClick={publishNow}>
           Veröffentlichen
         </Button>
+        {remote.onBranch && (
+          <Button color="error" size="small" disabled={busy} onClick={discard}>
+            Gespeichertes verwerfen
+          </Button>
+        )}
       </Stack>
       {pull && (
         <Alert severity={pull.checks === 'failure' ? 'error' : pull.checks === 'success' && pull.mergeable !== false ? 'success' : 'info'}>

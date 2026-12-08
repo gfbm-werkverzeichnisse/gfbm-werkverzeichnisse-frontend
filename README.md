@@ -76,6 +76,8 @@ In der Bearbeitung geht es so ins Daten-Repo (`src/baukasten/github.ts`):
 3. **Zusammenführen** geht nach grüner Prüfung direkt aus dem Editor, als ein Commit.
    Der Arbeitszweig wird danach gelöscht; nach dem Push auf `main` stößt das Daten-Repo
    den Neubau dieser Seite an.
+4. **Gespeichertes verwerfen** schließt einen offenen Pull Request und löscht den
+   Arbeitszweig, solange er nicht zusammengeführt ist. Danach gilt wieder `main`.
 
 Welches Repo und welcher Ordner bearbeitet werden, legen beim Bauen
 `VITE_DATA_REPO`, `VITE_DATA_PATH` und `VITE_DATA_BRANCH` fest (Vorgabe:
@@ -92,7 +94,7 @@ Einmalig einzurichten:
 der Vorlage passen, und lässt erzeugte Verzeichnisse durch `validate.py` und den
 MeLODy-Export laufen. Außerdem öffnet es `data/` und alle Beispiele aus der Vorlage und
 prüft, dass sie unverändert gespeichert Byte für Byte gleich bleiben. `scripts/check-github.ts`
-spielt Öffnen, Speichern, Konflikt, Veröffentlichen und Zusammenführen gegen ein
+spielt Öffnen, Speichern, Konflikt, Veröffentlichen, Zusammenführen und Verwerfen gegen ein
 nachgebautes GitHub durch. Dafür braucht es Python mit den Paketen aus
 `scripts/requirements.txt` der Vorlage.
 

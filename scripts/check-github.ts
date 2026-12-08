@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildCollections, buildFiles, changedFiles, changedRecords, CONFIG_FILE, configForDraft, configFromText, configText, DATA_FILES, draftFromFiles, entityUse, isManuscript, itemsOfSource, recordSearchIndex, runChecks, searchEntries, setupFiles, usageOf, withSourceItem } from '../src/baukasten/generate.ts'
-import { ConflictError, createClient, finishSetup, mergePull, openRemote, projectKey, publish, pullStatus, readSetup, saveRemote, whoAmI, type RemoteTarget } from '../src/baukasten/github.ts'
+import { ConflictError, createClient, discardRemote, finishSetup, mergePull, openRemote, projectKey, publish, pullStatus, readSetup, saveRemote, whoAmI, type RemoteTarget } from '../src/baukasten/github.ts'
 import { configFromPreset, ENTITIES, withEntity } from '../src/baukasten/model.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -102,6 +102,10 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
     return json(201, {})
   }
   match = route.match(/^\/pulls\/(\d+)$/)
+  if (match && method === 'PATCH') {
+    pulls[Number(match[1]) - 1].open = body.state !== 'closed'
+    return json(200, {})
+  }
   if (match) {
     const pull = pulls[Number(match[1]) - 1]
     return json(200, { number: pull.number, html_url: `https://example.org/pull/${pull.number}`, mergeable: true, head: { sha: refs.get(pull.head) } })
@@ -188,6 +192,23 @@ check(!refs.has('redaktion/redakteurin'), 'Der Arbeitszweig bleibt nach dem Zusa
 // 6. Danach beginnt die naechste Arbeit wieder bei main.
 const fresh = await openRemote(client, target, login)
 check(!fresh.state.onBranch && fresh.files['works.json'].includes('(geändert)'), 'Nach dem Zusammenführen beginnt die Arbeit nicht bei main')
+
+// 6b. Gespeichertes verwerfen: Pull Request zu, Zweig weg, main unberuehrt.
+const mainBefore = refs.get('main')
+const probe = await saveRemote(client, fresh.state, { 'works.json': fresh.files['works.json'] + '\n' }, 'Probe')
+await publish(client, probe, 'Probe', '')
+let staleDiscard = false
+try {
+  await discardRemote(client, fresh.state)
+} catch (error) {
+  staleDiscard = error instanceof ConflictError
+}
+check(staleDiscard && refs.has('redaktion/redakteurin'), 'Verwerfen auf veraltetem Stand meldet keinen Konflikt')
+await discardRemote(client, probe)
+check(!refs.has('redaktion/redakteurin'), 'Verwerfen lässt den Arbeitszweig stehen')
+check(!pulls.some((pull) => pull.open), 'Verwerfen lässt den Pull Request offen')
+check(refs.get('main') === mainBefore, 'Verwerfen hat main verändert')
+check(!(await openRemote(client, target, login)).state.onBranch, 'Nach dem Verwerfen beginnt die Arbeit nicht bei main')
 
 // Der Info-Text landet in catalog.json, kommt beim Oeffnen zurueck und laesst sich leeren.
 const infoDraft = draftFromFiles(fresh.files, 'Info', fresh.state)
@@ -309,4 +330,4 @@ if (failures.length > 0) {
   console.error(`\n${failures.length} Fehler im GitHub-Ablauf:\n${failures.map((failure) => `- ${failure}`).join('\n')}`)
   process.exit(1)
 }
-console.log('GitHub-Ablauf: Öffnen, Speichern, Konflikt, Veröffentlichen, Zusammenführen, Einrichtung stimmen.')
+console.log('GitHub-Ablauf: Öffnen, Speichern, Konflikt, Veröffentlichen, Zusammenführen, Verwerfen, Einrichtung stimmen.')

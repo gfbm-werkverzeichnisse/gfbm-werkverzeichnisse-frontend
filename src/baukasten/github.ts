@@ -190,6 +190,27 @@ export async function publish(client: Client, state: RemoteState, title: string,
   return (await pullStatus(client, state))!
 }
 
+// Verwirft alles Gespeicherte, das noch nicht zusammengefuehrt ist: schliesst einen offenen
+// Pull Request und loescht den Arbeitszweig. Die naechste Arbeit beginnt wieder bei main.
+// Hat sich der Zweig seit dem Oeffnen bewegt, etwa in einem anderen Fenster, bleibt alles.
+export async function discardRemote(client: Client, state: RemoteState): Promise<void> {
+  if (state.branch === state.target.base) {
+    throw new GitHubError(`${state.target.base} lässt sich nicht verwerfen.`, 400)
+  }
+  const head = await branchHead(client, state.target, state.branch)
+  if (head === null) {
+    return
+  }
+  if (head !== state.head) {
+    throw new ConflictError('Der Arbeitszweig hat sich seit dem Öffnen geändert, etwa in einem anderen Fenster. Nichts wurde verworfen, bitte neu laden.', 409)
+  }
+  const pull = await openPull(client, state)
+  if (pull) {
+    await client.request('PATCH', `${repoUrl(state.target)}/pulls/${pull.number}`, { state: 'closed' })
+  }
+  await client.request('DELETE', `${repoUrl(state.target)}/git/refs/heads/${state.branch}`)
+}
+
 // Fuehrt den Pull Request als ein Commit nach main und loescht den Arbeitszweig.
 export async function mergePull(client: Client, state: RemoteState, number: number): Promise<void> {
   try {
