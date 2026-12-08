@@ -8,7 +8,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
-import { displayName, TITLE_LANGUAGES, type Draft, type PlainEntity, type Values } from './generate.ts'
+import { displayName, expressionLabel, TITLE_LANGUAGES, type Draft, type PlainEntity, type Values } from './generate.ts'
 import { isPartUsable, isSubfieldActive, type Config, type EntityKey, type Input, type Part } from './model.ts'
 
 export interface EditorContext {
@@ -106,7 +106,7 @@ function PiecePicker({ label, value, onChange, context }: { label: string; value
     }
     return work.expressions.map((expression, index) => ({
       id: expression.id,
-      label: index === 0 && work.expressions.length === 1 ? title : `${title}: ${expression.label || `Fassung ${index + 1}`}`,
+      label: index === 0 && work.expressions.length === 1 ? title : `${title}: ${expression.label || expressionLabel(`Fassung ${index + 1}`, 0, expression.values)}`,
     }))
   })
   const selected = value ? (options.find((option) => option.id === value) ?? { id: value, label: value }) : null

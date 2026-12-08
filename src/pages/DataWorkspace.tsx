@@ -172,14 +172,17 @@ function WorkForm({ work, config, onChange, context }: { work: WorkDraft; config
             )}
           </Stack>
           <Stack spacing={2}>
-            <TextField
-              size="small"
-              label="Bezeichnung"
-              placeholder={index === 0 ? 'Folgt dem Werktitel' : 'Etwa „Fassung für Viola“'}
-              helperText={index === 0 ? 'Leer lassen, dann folgt sie dem Werktitel.' : undefined}
-              value={expression.label}
-              onChange={(event) => updateExpression(index, { label: event.target.value })}
-            />
+            {/* Die Bezeichnung folgt den eigenen Titeln oder dem Werktitel. Nur eine aeltere,
+                abweichende bleibt sichtbar, damit sie sich leeren laesst. */}
+            {expression.label !== '' && (
+              <TextField
+                size="small"
+                label="Bezeichnung (älter)"
+                helperText="Leeren, dann folgt sie den eigenen Titeln oder dem Werktitel."
+                value={expression.label}
+                onChange={(event) => updateExpression(index, { label: event.target.value })}
+              />
+            )}
             <FieldStack entity={expressionEntity} values={expression.values} config={config} onChange={(values) => updateExpression(index, { values })} context={context} />
           </Stack>
         </Paper>

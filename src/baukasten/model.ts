@@ -193,7 +193,7 @@ export const ENTITIES: EntityDef[] = [
     chain: true,
     locked: 'FRBR verlangt sie: Quellen verweisen auf die Fassung, nicht auf das Werk.',
     fields: [
-      { key: 'label', label: 'Bezeichnung', origin: 'melody', required: true, derived: 'Folgt dem Werktitel, solange keine eigene vergeben ist.', help: 'Name der Gestalt.', input: { kind: 'auto' } },
+      { key: 'label', label: 'Bezeichnung', origin: 'melody', required: true, derived: 'Folgt den eigenen Titeln der Fassung, sonst dem Werktitel.', help: 'Name der Gestalt.', input: { kind: 'auto' } },
       { key: 'titles', label: 'Eigene Titel', origin: 'melody', help: 'Wenn die Fassung anders heißt als das Werk.', input: titles(false) },
       { key: 'identifiers', label: 'Eigene Nummer', origin: 'melody', help: 'Etwa 74 (IV) für eine eigens gezählte Fassung.', input: identifiersInput },
       { key: 'contributors', label: 'Beteiligte an der Fassung', origin: 'melody', help: 'Etwa wer eine Bearbeitung eingerichtet hat.', input: contributorsInput },

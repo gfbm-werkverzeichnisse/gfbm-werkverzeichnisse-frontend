@@ -157,6 +157,13 @@ function firstTitle(values: Values): string {
   return Object.values(titles?.[0]?.text ?? {})[0] ?? ''
 }
 
+// Die Bezeichnung einer Fassung, solange keine eigene vergeben ist: ihr eigener Titel,
+// sonst der Werktitel, ab der zweiten Fassung mit Nummer. Im Formular gibt es sie nicht
+// mehr, das Schema verlangt sie aber.
+export function expressionLabel(workTitle: string, position: number, values: Values): string {
+  return firstTitle(values).trim() || (position === 0 ? workTitle : `${workTitle} (Fassung ${position + 1})`)
+}
+
 // Die Nummer in der Liste der Verwaltung: beim Werk die im eigenen Verzeichnis, sonst die
 // erste vorhandene, bei der Quelle die Sigle. Andere Datentypen haben keine.
 export function recordNumber(entity: EntityKey, record: Values, abbreviation: string): string {
@@ -468,7 +475,7 @@ export function buildCollections(config: Config, draft: Draft): BuiltFiles {
       }
       emitted.add(expression.id)
       const expressionRecord = cleanRecord(config, expressions, expression.id, expression.values)
-      const label = expression.label.trim() || (position === 0 ? title : `${title} (Fassung ${position + 1})`)
+      const label = expression.label.trim() || expressionLabel(title, position, expression.values)
       const { '@id': id, '@type': type, ...rest } = expressionRecord
       const fresh: Values = { '@id': id, '@type': type, label: label || '(ohne Titel)', ...rest }
       // Die Sprache des Titels gilt auch fuer neue Fassungen, solange nichts anderes dasteht.
@@ -634,8 +641,9 @@ export function draftFromFiles(files: Record<string, string>, name: string, remo
       claimed.add(id)
       const position = expressions.length
       const label = (expression.label as string | undefined) ?? ''
-      const followsTitle = label === (position === 0 ? title : `${title} (Fassung ${position + 1})`)
-      expressions.push({ id, label: followsTitle ? '' : label, values: strip(expression, 'label'), original: expression })
+      const values = strip(expression, 'label')
+      const followsTitle = label === expressionLabel(title, position, values)
+      expressions.push({ id, label: followsTitle ? '' : label, values, original: expression })
     }
     return { id: record['@id'] as string, values: strip(record), expressions, original: record }
   })
