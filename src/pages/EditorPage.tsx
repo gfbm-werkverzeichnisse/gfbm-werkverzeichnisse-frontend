@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Collapse from '@mui/material/Collapse'
 import CircularProgress from '@mui/material/CircularProgress'
 import Container from '@mui/material/Container'
 import Divider from '@mui/material/Divider'
@@ -12,6 +13,7 @@ import Tab from '@mui/material/Tab'
 import Tabs from '@mui/material/Tabs'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { useAuth } from '../authContext.ts'
 import { ExternalLink } from '../components/ExternalLink.tsx'
 import { buildFiles, changedFiles, changedRecords, CONFIG_FILE, configForDraft, configFromText, configText, createMissingExpressions, DATA_FILES, draftFromFiles, runChecks, usageOf, type Check, type Draft } from '../baukasten/generate.ts'
@@ -102,7 +104,7 @@ function Step({ title, state, last = false, children }: { title: string; state: 
         <Box sx={{ width: 12, height: 12, mt: '5px', flexShrink: 0, borderRadius: '50%', border: 2, borderColor: color, bgcolor: state === 'todo' ? 'transparent' : color }} />
         {!last && <Box sx={{ flex: 1, width: 2, my: 0.5, bgcolor: 'divider' }} />}
       </Box>
-      <Box sx={{ minWidth: 0, pb: last ? 0 : 2.5 }}>
+      <Box sx={{ minWidth: 0, pb: last ? 0 : 1.5 }}>
         <Typography variant="subtitle2" component="h3" sx={{ color: state === 'todo' ? 'text.secondary' : 'text.primary' }}>
           {title}
         </Typography>
@@ -112,10 +114,20 @@ function Step({ title, state, last = false, children }: { title: string; state: 
   )
 }
 
-function Commits({ entries }: { entries: HistoryEntry[] }) {
+// Die Neuesten sichtbar, der Rest auf Klick.
+function Commits({ entries, visible = 3 }: { entries: HistoryEntry[]; visible?: number }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? entries : entries.slice(0, visible)
   return (
-    <Box component="ul" sx={{ listStyle: 'none', m: 0, mt: 0.5, p: 0 }}>
-      {entries.map((entry) => (
+    <Box component="ul" sx={{ listStyle: 'none', m: 0, mt: 0.5, p: 0, display: 'flex', flexDirection: 'column' }}>
+      {entries.length > visible && (
+        <Box component="li" sx={{ order: 1 }}>
+          <Button size="small" sx={{ px: 0, minWidth: 0 }} onClick={() => setAll(!all)}>
+            {all ? 'Weniger anzeigen' : `${entries.length - visible} weitere anzeigen`}
+          </Button>
+        </Box>
+      )}
+      {shown.map((entry) => (
         <Box component="li" key={entry.sha} sx={{ typography: 'body2', py: 0.25 }}>
           <ExternalLink href={entry.url}>{entry.message}</ExternalLink>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
@@ -163,6 +175,7 @@ function PublishPanel({
   // Der Stand, fuer den vergeblich auf eine Pruefung gewartet wurde
   const [noRunFor, setNoRunFor] = useState('')
   const [justPublished, setJustPublished] = useState(false)
+  const [showPublished, setShowPublished] = useState(false)
   const [log, setLog] = useState<{ head: string; saved: HistoryEntry[]; published: HistoryEntry[] } | null>(null)
   const client = useMemo(() => createClient(getToken), [getToken])
   // Ohne Arbeitszweig gibt es keinen Pull Request. Ein Ergebnis zu einem aelteren Stand
@@ -366,7 +379,7 @@ function PublishPanel({
             </>
           )}
         </Step>
-        <Step title="Prüfung" state={checkState}>
+        <Step title="Prüfung auf GitHub" state={checkState}>
           {!pull ? (
             <Hint>Startet beim Veröffentlichen. Ist sie bestanden, geht alles automatisch auf die Website.</Hint>
           ) : (
@@ -399,7 +412,24 @@ function PublishPanel({
               Veröffentlicht. Die Website wird jetzt neu gebaut, das dauert einige Minuten.
             </Alert>
           )}
-          {published.length > 0 ? <Commits entries={published} /> : <Hint>Hier steht, was zuletzt auf die Website ging.</Hint>}
+          {published.length > 0 ? (
+            <>
+              <Button
+                size="small"
+                onClick={() => setShowPublished(!showPublished)}
+                aria-expanded={showPublished}
+                endIcon={<ExpandMoreIcon sx={{ transform: showPublished ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }} />}
+                sx={{ px: 0, minWidth: 0 }}
+              >
+                Zuletzt veröffentlicht ({published.length})
+              </Button>
+              <Collapse in={showPublished}>
+                <Commits entries={published} visible={published.length} />
+              </Collapse>
+            </>
+          ) : (
+            <Hint>Noch nichts veröffentlicht.</Hint>
+          )}
         </Step>
       </Box>
       {error && <Alert severity="error">{error}</Alert>}
@@ -596,15 +626,25 @@ export function EditorPage({ setup, onName }: { setup: string; onName: (name: st
     <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
       <Container maxWidth="xl" sx={{ py: 3 }}>
         <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '360px minmax(0, 1fr)' }, alignItems: 'flex-start' }}>
-          <Paper variant="outlined" component="aside" sx={{ p: 2, minWidth: 0, position: { lg: 'sticky' }, top: { lg: 16 }, maxHeight: { lg: 'calc(100vh - 112px)' }, overflow: { lg: 'auto' } }}>
-            {dropped && (
-              <Alert severity="warning" onClose={() => setDropped(false)} sx={{ mb: 2 }}>
-                Das Verzeichnis hat sich inzwischen geändert. Nicht gespeicherte Änderungen aus diesem Browser wurden deshalb verworfen.
-              </Alert>
-            )}
-            <PublishPanel project={project} remote={remote} errors={saveErrors.length} onSaved={setDraft} onPublished={reopenPublished} onDiscarded={reopenDiscarded} />
-            <Divider sx={{ my: 2 }} />
-            <SaveChecks errors={saveErrors} onFix={() => setDraft(createMissingExpressions(draft))} />
+          {/* Auf breiten Bildschirmen eine feste Spalte: oben der Weg zur Website, unten immer die
+              Pruefung. Wird es eng, scrollt jeder Teil fuer sich, nie die ganze Spalte. */}
+          <Paper
+            variant="outlined"
+            component="aside"
+            sx={{ minWidth: 0, position: { lg: 'sticky' }, top: { lg: 16 }, maxHeight: { lg: 'calc(100vh - 112px)' }, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+          >
+            <Box sx={{ p: 2, flex: '0 1 auto', minHeight: 0, overflow: 'auto' }}>
+              {dropped && (
+                <Alert severity="warning" onClose={() => setDropped(false)} sx={{ mb: 2 }}>
+                  Das Verzeichnis hat sich inzwischen geändert. Nicht gespeicherte Änderungen aus diesem Browser wurden deshalb verworfen.
+                </Alert>
+              )}
+              <PublishPanel project={project} remote={remote} errors={saveErrors.length} onSaved={setDraft} onPublished={reopenPublished} onDiscarded={reopenDiscarded} />
+            </Box>
+            <Divider />
+            <Box sx={{ p: 2, flex: '0 1 auto', minHeight: 120, overflow: 'auto' }}>
+              <SaveChecks errors={saveErrors} onFix={() => setDraft(createMissingExpressions(draft))} />
+            </Box>
           </Paper>
           <Box sx={{ minWidth: 0 }}>
             <Tabs value={tab} onChange={(_, value: EditorTab) => setTab(value)} aria-label="Bereiche der Verwaltung" sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>

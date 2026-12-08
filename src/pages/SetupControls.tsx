@@ -43,20 +43,18 @@ function OriginChip({ origin }: { origin: Origin }) {
   )
 }
 
-const MODES: { id: ExpressionMode; name: string; tagline: string; description: string; effect: string }[] = [
+const MODES: { id: ExpressionMode; name: string; tagline: string; description: string }[] = [
   {
     id: 'auto',
     name: 'Automatisch',
     tagline: 'Jedes Werk bekommt eine Fassung',
     description: 'Zu jedem neuen Werk entsteht sofort eine Fassung, die Titel und Sprache übernimmt. Weitere Fassungen, etwa Bearbeitungen, lassen sich jederzeit ergänzen.',
-    effect: 'Passt für die meisten Verzeichnisse.',
   },
   {
     id: 'manual',
     name: 'Von Hand',
     tagline: 'Volle Kontrolle',
     description: 'Fassungen entstehen nur, wenn du sie anlegst. Die Prüfung meldet Werke ohne Fassung und kann sie nachträglich ergänzen.',
-    effect: 'Passt, wenn die Redaktion jede Gestalt bewusst bestimmen will.',
   },
 ]
 
@@ -176,12 +174,7 @@ export function BuildingBlocksStep({ config, onToggle, onMode, usage }: { config
                   <Typography variant="caption" color="primary" sx={{ mb: 1 }}>
                     {mode.tagline}
                   </Typography>
-                  <Typography variant="body2" sx={{ mb: 1 }}>
-                    {mode.description}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 'auto' }}>
-                    {mode.effect}
-                  </Typography>
+                  <Typography variant="body2">{mode.description}</Typography>
                 </CardActionArea>
               </Card>
             )
