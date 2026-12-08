@@ -2,7 +2,7 @@
 
 Prototyp einer Weboberfläche für musikalische Werkverzeichnisse, entstanden aus der
 Lasso-Werkdatenbank (Branch `lasso`). Sie zeigt die Daten der
-[Werkverzeichnis-Vorlage](https://github.com/nikilachniki/gfbm-werkverzeichnisse):
+[Werkverzeichnis-Vorlage](https://github.com/gfbm-werkverzeichnisse/gfbm-werkverzeichnisse):
 Werke, Quellen (Drucke und Handschriften) und Ausgaben. Name, Kürzel und alle Inhalte
 kommen aus den Daten; ein neues Verzeichnis braucht keine Änderung am Code.
 
@@ -45,7 +45,8 @@ $env:WV_DATA_DIR = "..\gfbm-werkverzeichnisse\examples\beispiel"; npm run dev
 ## Baukasten
 
 Der Baukasten liegt in der Verwaltung unter `/admin`. Die Redaktion meldet sich über das
-Symbol oben rechts mit einem GitHub-Token an; danach erscheint in der Kopfzeile der Reiter
+Symbol oben rechts an, mit GitHub oder mit einem eigenen Token (siehe
+[Anmeldung](#anmeldung)); danach erscheint in der Kopfzeile der Reiter
 **Verwaltung**. Geladen wird der Editor erst, wenn man ihn öffnet. Was dort erscheint,
 entscheidet die `baukasten.json` auf `main` im Datenordner:
 
@@ -76,11 +77,9 @@ In der Bearbeitung geht es so ins Daten-Repo (`src/baukasten/github.ts`):
    Der Arbeitszweig wird danach gelöscht; nach dem Push auf `main` stößt das Daten-Repo
    den Neubau dieser Seite an.
 
-Der Token ist ein fein granularer Token nur für das Daten-Repo mit Contents und Pull
-requests (lesen und schreiben) sowie Actions (lesen). Er bleibt nur in der Sitzung im
-Browser. Welches Repo und welcher Ordner bearbeitet werden, legen beim Bauen
+Welches Repo und welcher Ordner bearbeitet werden, legen beim Bauen
 `VITE_DATA_REPO`, `VITE_DATA_PATH` und `VITE_DATA_BRANCH` fest (Vorgabe:
-`nikilachniki/gfbm-werkverzeichnisse`, `examples`, `main`).
+`gfbm-werkverzeichnisse/gfbm-werkverzeichnisse`, `examples`, `main`).
 
 Einmalig einzurichten:
 - In der Vorlage das Secret `FRONTEND_DEPLOY_TOKEN`: ein fein granularer Token für
@@ -97,6 +96,45 @@ spielt Öffnen, Speichern, Konflikt, Veröffentlichen und Zusammenführen gegen 
 nachgebautes GitHub durch. Dafür braucht es Python mit den Paketen aus
 `scripts/requirements.txt` der Vorlage.
 
+### Anmeldung
+
+Zwei Wege, beide enden bei einem GitHub-Token im Browser. Was man damit darf, entscheidet
+GitHub über die Rechte am Daten-Repo. Ohne „angemeldet bleiben“ liegt er nur im Tab.
+
+- **Mit GitHub anmelden** (`src/githubLogin.ts`, `src/auth.tsx`): über eine GitHub App und
+  den Cloudflare Worker in `worker/`. Die Seite ist statisch und kann den Code von GitHub
+  nicht selbst gegen einen Token tauschen: Dafür braucht es das Client Secret, und GitHub
+  nimmt den Tausch nicht aus dem Browser an. Das macht der Worker, sonst nichts. Der Token
+  gilt nur für Repos, auf denen die App installiert ist, läuft nach 8 Stunden ab und wird
+  vor einer Anfrage still erneuert.
+- **Eigener Token** als Ausweg, und der einzige Weg, wenn beim Bauen kein `VITE_AUTH_URL`
+  gesetzt ist: ein fein granularer Token nur für das Daten-Repo mit Contents und Pull
+  requests (lesen und schreiben) sowie Actions (lesen).
+
+Einmalig einzurichten, ein Worker und eine App für alle Werkverzeichnisse:
+
+1. **Worker veröffentlichen**, im Ordner `worker/` mit einem Cloudflare-Konto:
+   `npx wrangler login`, dann `npx wrangler deploy`. Die Ausgabe nennt die Adresse,
+   etwa `https://werkverzeichnis-anmeldung.<konto>.workers.dev`.
+2. **GitHub App anlegen** unter Settings > Developer settings > GitHub Apps > New:
+   - Callback URL: `<Adresse des Workers>/callback`, für lokales Entwickeln zusätzlich
+     `http://localhost:8787/callback`
+   - Webhook aus; „Request user authorization (OAuth) during installation“ aus
+   - Repository permissions: Contents und Pull requests (Read and write), Actions (Read)
+   - Unter „Optional features“ muss „User-to-server token expiration“ an bleiben (Vorgabe).
+   - Danach ein Client Secret erzeugen.
+3. **App installieren** auf dem Konto der Daten-Repos, nur für diese Repos. **Worker
+   fertigstellen:** Client ID in `worker/wrangler.toml` eintragen, in `ALLOWED_ORIGINS`
+   prüfen, dass die Adresse der Seiten (`https://<owner>.github.io`) drinsteht, dann
+   `npx wrangler secret put GITHUB_CLIENT_SECRET` und noch einmal `npx wrangler deploy`.
+4. **Adresse des Workers eintragen**: hier als Repository-Variable `WV_AUTH_URL`
+   (Settings > Secrets and variables > Actions > Variables), für die Projekt-Repos als
+   Vorgabe von `auth-url` in `.github/workflows/website.yml`.
+
+Lokal: in `worker/` eine Datei `.dev.vars` mit `GITHUB_CLIENT_SECRET=...` anlegen,
+`npx wrangler dev` starten und `VITE_AUTH_URL=http://localhost:8787` in
+`.env.development.local` setzen.
+
 ## Entwicklung
 
 Voraussetzung ist Node.js, empfohlen die aktuelle LTS-Version.
@@ -112,7 +150,7 @@ npm run dev
 
 Der Workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml) baut bei
 jedem Push nach `main` und veröffentlicht auf GitHub Pages unter
-https://nikilachniki.github.io/gfbm-werkverzeichnisse-frontend/. Er zeigt den Beispieldatensatz
+https://gfbm-werkverzeichnisse.github.io/gfbm-werkverzeichnisse-frontend/. Er zeigt den Beispieldatensatz
 `examples/` aus der Vorlage. Den Pfad leitet er aus dem Repo-Namen ab
 (`WV_BASE` in `vite.config.ts`).
 

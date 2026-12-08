@@ -66,11 +66,13 @@ function MainNav() {
 // Die Kopfzeile von Website und Verwaltung. Die Verwaltung zeigt den Namen aus dem Repo,
 // der vom gebauten Stand abweichen kann.
 export function SiteHeader({ title = catalogue.label }: { title?: string }) {
-  const { status, login, signOut } = useAuth()
+  const { status, login, error, signOut } = useAuth()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [infoOpen, setInfoOpen] = useState(false)
-  const [loginOpen, setLoginOpen] = useState(false)
+  // Ging die Anmeldung mit GitHub schief, steht der Grund gleich im Anmeldedialog. In der
+  // Verwaltung zeigt ihn das Formular auf der Seite.
+  const [loginOpen, setLoginOpen] = useState(() => Boolean(error) && !isAdminPath(pathname))
 
   const leave = () => {
     signOut()
@@ -134,7 +136,8 @@ export function SiteHeader({ title = catalogue.label }: { title?: string }) {
           )}
         </Box>
         <InfoDialog open={infoOpen} onClose={() => setInfoOpen(false)} />
-        <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} />
+        {/* Nach dem Anmelden geht es in die Verwaltung, wie nach der Rueckkehr von GitHub. */}
+        <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} onSignedIn={() => navigate('/admin')} />
       </Toolbar>
     </AppBar>
   )

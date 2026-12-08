@@ -164,7 +164,7 @@ function PresetStep({ config, onSelect, onCatalogue }: { config: Config; onSelec
 // Die Einrichtung eines neuen Verzeichnisses. Sie endet mit "Abschliessen"; danach zeigt
 // die Verwaltung die Bearbeitung der echten Daten (EditorPage).
 export function BaukastenPage({ onFinished }: { onFinished: (setup: string) => void }) {
-  const { token, login } = useAuth()
+  const { getToken, login } = useAuth()
   const [stored] = useState(loadStored)
   const [config, setConfig] = useState<Config>(() => stored?.config ?? configFromPreset('lasso'))
   const [draft, setDraft] = useState<Draft>(() => stored?.draft ?? emptyDraft())
@@ -194,7 +194,7 @@ export function BaukastenPage({ onFinished }: { onFinished: (setup: string) => v
     setFinishing(true)
     setFinishError('')
     try {
-      const setup = await finishSetup(createClient(token), DEFAULT_TARGET, login, config)
+      const setup = await finishSetup(createClient(getToken), DEFAULT_TARGET, login, config)
       clearStored()
       onFinished(setup)
     } catch (reason) {

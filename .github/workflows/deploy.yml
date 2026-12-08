@@ -32,7 +32,7 @@ jobs:
       - name: Vorlage auschecken
         uses: actions/checkout@v4
         with:
-          repository: nikilachniki/gfbm-werkverzeichnisse
+          repository: gfbm-werkverzeichnisse/gfbm-werkverzeichnisse
           ref: main
           path: vorlage
 
@@ -51,9 +51,12 @@ jobs:
           # Pages liefert unter /<repo>/ aus; so ueberlebt die Seite auch eine Umbenennung.
           WV_BASE: /${{ github.event.repository.name }}/
           # Wohin der Baukasten speichert: dasselbe Verzeichnis, das die Seite anzeigt.
-          VITE_DATA_REPO: nikilachniki/gfbm-werkverzeichnisse
+          VITE_DATA_REPO: gfbm-werkverzeichnisse/gfbm-werkverzeichnisse
           VITE_DATA_PATH: examples
           VITE_DATA_BRANCH: main
+          # Anmeldedienst fuer "Mit GitHub anmelden" (worker/). Leer: nur Anmeldung mit Token.
+          # Einzutragen unter Settings > Secrets and variables > Actions > Variables.
+          VITE_AUTH_URL: ${{ vars.WV_AUTH_URL }}
         run: npm run build
 
       - name: Pages vorbereiten

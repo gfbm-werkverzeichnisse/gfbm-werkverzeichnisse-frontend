@@ -87,7 +87,7 @@ const START_TIMEOUT_MS = 60000
 
 // Speichern in den Arbeitszweig, Veroeffentlichen als Pull Request, Zusammenfuehren.
 function PublishPanel({ project, remote, onSaved, onReopen }: { project: Project; remote: RemoteState; onSaved: (draft: Draft) => void; onReopen: () => Promise<void> }) {
-  const { token, login } = useAuth()
+  const { getToken, login } = useAuth()
   const { config, draft } = project
   const changed = useMemo(() => changedFiles(config, draft), [config, draft])
   const [message, setMessage] = useState('')
@@ -97,7 +97,7 @@ function PublishPanel({ project, remote, onSaved, onReopen }: { project: Project
   // Der Stand, fuer den vergeblich auf eine Pruefung gewartet wurde
   const [noRunFor, setNoRunFor] = useState('')
   const [merged, setMerged] = useState(false)
-  const client = useMemo(() => createClient(token), [token])
+  const client = useMemo(() => createClient(getToken), [getToken])
   // Ohne Arbeitszweig gibt es keinen offenen Pull Request. Ein Ergebnis zu einem aelteren
   // Stand sagt nichts ueber den jetzigen, etwa direkt nach erneutem Speichern.
   const pull = !remote.onBranch || !loadedPull ? null : loadedPull.head === remote.head ? loadedPull : { ...loadedPull, checks: 'none' as const, mergeable: null }
@@ -338,8 +338,8 @@ function ExportPanel({ config, draft }: { config: Config; draft: Draft }) {
 }
 
 export function EditorPage({ setup, onName }: { setup: string; onName: (name: string) => void }) {
-  const { token, login } = useAuth()
-  const client = useMemo(() => createClient(token), [token])
+  const { getToken, login } = useAuth()
+  const client = useMemo(() => createClient(getToken), [getToken])
   const [project, setProject] = useState<Project | null>(null)
   const [error, setError] = useState('')
   const [dropped, setDropped] = useState(false)

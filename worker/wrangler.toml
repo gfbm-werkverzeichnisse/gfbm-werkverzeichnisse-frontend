@@ -1,0 +1,12 @@
+# Cloudflare Worker fuer die Anmeldung mit GitHub, siehe src/index.ts und README.md.
+# Veroeffentlichen: im Ordner worker/ "npx wrangler deploy".
+# Das Client Secret nie hier eintragen, sondern: npx wrangler secret put GITHUB_CLIENT_SECRET
+name = "werkverzeichnis-anmeldung"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Client ID der GitHub App (nicht geheim)
+GITHUB_CLIENT_ID = "Iv23liY0TgtJ5Sf642h3"
+# Websites, die sich anmelden duerfen. Alle Projekte eines Kontos liegen unter derselben Adresse.
+ALLOWED_ORIGINS = "https://gfbm-werkverzeichnisse.github.io,http://localhost:5173"

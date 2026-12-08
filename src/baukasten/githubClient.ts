@@ -20,7 +20,7 @@ export class GitHubError extends Error {
 }
 
 const env = import.meta.env ?? {}
-const [defaultOwner, defaultRepo] = ((env.VITE_DATA_REPO as string | undefined) ?? 'nikilachniki/gfbm-werkverzeichnisse').split('/')
+const [defaultOwner, defaultRepo] = ((env.VITE_DATA_REPO as string | undefined) ?? 'gfbm-werkverzeichnisse/gfbm-werkverzeichnisse').split('/')
 
 // Welches Verzeichnis der Editor bearbeitet. Beim Bauen per Umgebungsvariable anpassbar,
 // denn jedes Werkverzeichnis hat sein eigenes Daten-Repo.
@@ -42,15 +42,18 @@ export interface Client {
   text: (url: string) => Promise<string>
 }
 
-export function createClient(token: string, fetchImpl: Fetch = fetch, base = 'https://api.github.com'): Client {
+// token: der Token selbst oder eine Funktion, die ihn vor jeder Anfrage liefert und dabei
+// bei Bedarf erneuert (siehe auth.tsx).
+export function createClient(token: string | (() => Promise<string>), fetchImpl: Fetch = fetch, base = 'https://api.github.com'): Client {
   const send = async (method: string, url: string, body?: unknown, accept = 'application/vnd.github+json') => {
+    const current = typeof token === 'string' ? token : await token()
     const response = await fetchImpl(`${base}${url}`, {
       method,
       // Der Browser wuerde GitHubs Antworten sonst eine Minute lang wiederverwenden.
       cache: 'no-store',
       headers: {
         Accept: accept,
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${current}`,
         'X-GitHub-Api-Version': '2022-11-28',
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
@@ -78,4 +81,29 @@ export function createClient(token: string, fetchImpl: Fetch = fetch, base = 'ht
 
 export async function whoAmI(client: Client): Promise<string> {
   return (await client.request<{ login: string }>('GET', '/user')).login
+}
+
+// Die Verwaltung bekommt nur, wer auf dem Daten-Repo schreiben darf. Ohne diese Pruefung
+// koennte sich jede Person mit GitHub-Konto anmelden und wuerde erst beim Speichern scheitern.
+export class AccessError extends Error {}
+
+// Liefert den Login, wenn das Konto auf dem Daten-Repo schreiben darf, sonst AccessError.
+export async function checkAccess(client: Client, target: RemoteTarget = DEFAULT_TARGET): Promise<string> {
+  const login = await whoAmI(client)
+  const repo = `${target.owner}/${target.repo}`
+  let permissions: { push?: boolean } | undefined
+  try {
+    permissions = (await client.request<{ permissions?: { push?: boolean } }>('GET', `/repos/${repo}`)).permissions
+  } catch (reason) {
+    // GitHub antwortet mit 404, wenn das Repo fuer diesen Token unsichtbar ist: privat ohne
+    // Zugriff, oder die GitHub App ist dort nicht installiert.
+    if (reason instanceof GitHubError && (reason.status === 404 || reason.status === 403)) {
+      throw new AccessError(`Dein GitHub-Konto ${login} hat keinen Zugriff auf ${repo}. Die Redaktion kann dich dort als Collaborator eintragen.`)
+    }
+    throw reason
+  }
+  if (!permissions?.push) {
+    throw new AccessError(`Dein GitHub-Konto ${login} darf ${repo} nur lesen. Für die Verwaltung braucht es Schreibrechte; die Redaktion kann dich dort als Collaborator eintragen.`)
+  }
+  return login
 }

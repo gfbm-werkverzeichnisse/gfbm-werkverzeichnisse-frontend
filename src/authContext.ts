@@ -2,12 +2,18 @@ import { createContext, useContext } from 'react'
 
 // Anmeldung fuer die Verwaltung, bereitgestellt von AuthProvider (auth.tsx).
 export interface Auth {
-  // checking: ein gespeicherter Token wird gerade geprueft
+  // checking: eine gespeicherte Anmeldung wird geprueft oder man kommt gerade von GitHub zurueck
   status: 'checking' | 'signedOut' | 'signedIn'
-  token: string
   login: string
-  // remember: den Token dauerhaft auf dem Geraet behalten statt nur im Tab
+  // Warum die letzte Anmeldung nicht geklappt hat oder abgelaufen ist
+  error: string
+  // Der aktuelle Token, falls noetig vorher erneuert. Bleibt dieselbe Funktion, solange die
+  // Seite offen ist, damit ein erneuerter Token nichts neu laden laesst.
+  getToken: () => Promise<string>
+  // remember: dauerhaft auf dem Geraet angemeldet bleiben statt nur im Tab
   signIn: (token: string, remember: boolean) => Promise<void>
+  // Nur wenn beim Bauen ein Anmeldedienst (VITE_AUTH_URL) angegeben war
+  signInWithGitHub?: (remember: boolean) => void
   signOut: () => void
 }
 

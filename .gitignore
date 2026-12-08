@@ -13,6 +13,10 @@ src/data/
 # Lokale Einstellungen, etwa der GitHub-Token fuer npm run dev
 .env*.local
 
+# Cloudflare Worker: lokale Secrets fuer "wrangler dev" und sein Arbeitsordner
+worker/.dev.vars
+worker/.wrangler/
+
 # Logs
 npm-debug.log*
 *.log

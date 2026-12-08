@@ -2,13 +2,13 @@ name: Website bauen (gemeinsam)
 
 # Wiederverwendbarer Workflow: baut diese Website mit den Daten eines Projekt-Repos und
 # veroeffentlicht sie auf dessen GitHub Pages. Ein Werkverzeichnis braucht dafuer keinen
-# eigenen Website-Code, nur ein Daten-Repo (Vorlage: nikilachniki/gfbm-werkverzeichnisse).
+# eigenen Website-Code, nur ein Daten-Repo (Vorlage: gfbm-werkverzeichnisse/gfbm-werkverzeichnisse).
 #
 # Aufruf aus dem Projekt-Repo, siehe dort .github/workflows/pruefen.yml:
 #
 #   jobs:
 #     website:
-#       uses: nikilachniki/gfbm-werkverzeichnisse-frontend/.github/workflows/website.yml@main
+#       uses: gfbm-werkverzeichnisse/gfbm-werkverzeichnisse-frontend/.github/workflows/website.yml@main
 #       permissions: { contents: read, pages: write, id-token: write }
 #       with:
 #         data-path: data
@@ -24,9 +24,14 @@ on:
         type: string
         default: data
       website-ref:
-        description: Stand des Website-Codes (Branch oder Tag von nikilachniki/gfbm-werkverzeichnisse-frontend)
+        description: Stand des Website-Codes (Branch oder Tag von gfbm-werkverzeichnisse/gfbm-werkverzeichnisse-frontend)
         type: string
         default: main
+      auth-url:
+        description: Anmeldedienst fuer "Mit GitHub anmelden" (worker/ im Website-Repo). Leer heisst nur Anmeldung mit Token.
+        type: string
+        # Ein Dienst fuer alle Projekte. Nach dem ersten Deploy des Workers hier seine Adresse eintragen.
+        default: ''
 
 jobs:
   build:
@@ -40,7 +45,7 @@ jobs:
       - name: Website-Code auschecken
         uses: actions/checkout@v4
         with:
-          repository: nikilachniki/gfbm-werkverzeichnisse-frontend
+          repository: gfbm-werkverzeichnisse/gfbm-werkverzeichnisse-frontend
           ref: ${{ inputs.website-ref }}
           path: website
 
@@ -64,6 +69,7 @@ jobs:
           VITE_DATA_REPO: ${{ github.repository }}
           VITE_DATA_PATH: ${{ inputs.data-path }}
           VITE_DATA_BRANCH: ${{ github.event.repository.default_branch }}
+          VITE_AUTH_URL: ${{ inputs.auth-url }}
         run: npm run build
 
       - name: Pages vorbereiten

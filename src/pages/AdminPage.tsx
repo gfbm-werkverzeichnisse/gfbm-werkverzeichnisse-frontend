@@ -36,8 +36,8 @@ function LoginPage() {
 // Liegt auf main eine baukasten.json, ist das Verzeichnis eingerichtet: dann die Bearbeitung
 // der Daten, sonst die Einrichtung.
 function ProjectAdmin({ onName }: { onName: (name: string) => void }) {
-  const { token } = useAuth()
-  const client = useMemo(() => createClient(token), [token])
+  const { getToken } = useAuth()
+  const client = useMemo(() => createClient(getToken), [getToken])
   // undefined: wird noch geladen; null: noch nicht eingerichtet
   const [setup, setSetup] = useState<string | null | undefined>(undefined)
   const [error, setError] = useState('')
