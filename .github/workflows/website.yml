@@ -30,8 +30,8 @@ on:
       auth-url:
         description: Anmeldedienst fuer "Mit GitHub anmelden" (worker/ im Website-Repo). Leer heisst nur Anmeldung mit Token.
         type: string
-        # Ein Dienst fuer alle Projekte. Nach dem ersten Deploy des Workers hier seine Adresse eintragen.
-        default: ''
+        # Ein Dienst fuer alle Projekte, der Worker aus worker/ bei Cloudflare.
+        default: https://werkverzeichnis-anmeldung.werkverzeichnis-anmeldung.workers.dev
 
 jobs:
   build:
