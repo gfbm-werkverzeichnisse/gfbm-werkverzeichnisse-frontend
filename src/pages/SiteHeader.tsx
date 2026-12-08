@@ -129,7 +129,7 @@ export function SiteHeader({ title = catalogue.label }: { title?: string }) {
           )}
           {status === 'signedIn' && (
             <Tooltip title={`Abmelden (${login})`}>
-              <IconButton color="inherit" aria-label={`Abmelden (${login})`} onClick={leave}>
+              <IconButton color="error" aria-label={`Abmelden (${login})`} onClick={leave}>
                 <LogoutIcon />
               </IconButton>
             </Tooltip>
