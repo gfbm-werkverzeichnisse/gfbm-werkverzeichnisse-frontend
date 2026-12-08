@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
-import Badge from '@mui/material/Badge'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
@@ -15,8 +14,8 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useAuth } from '../authContext.ts'
 import { ExternalLink } from '../components/ExternalLink.tsx'
-import { buildFiles, changedFiles, changedRecords, CONFIG_FILE, configForDraft, configFromText, configText, createMissingExpressions, draftFromFiles, runChecks, usageOf, type Draft } from '../baukasten/generate.ts'
-import { createClient, DEFAULT_TARGET, discardRemote, mergePull, openRemote, projectKey, publish, pullStatus, saveRemote, type PullStatus, type RemoteState } from '../baukasten/github.ts'
+import { buildFiles, changedFiles, changedRecords, CONFIG_FILE, configForDraft, configFromText, configText, createMissingExpressions, DATA_FILES, draftFromFiles, runChecks, usageOf, type Check, type Draft } from '../baukasten/generate.ts'
+import { closeBranch, createClient, DEFAULT_TARGET, discardRemote, history, mergePull, openRemote, projectKey, publish, pullStatus, saveRemote, type HistoryEntry, type PullStatus, type RemoteState } from '../baukasten/github.ts'
 import { withEntity, type Config, type EntityKey } from '../baukasten/model.ts'
 import { CheckList, DataWorkspace } from './DataWorkspace.tsx'
 import { ImportPanel } from './ImportPanel.tsx'
@@ -73,8 +72,11 @@ function withStored(fresh: Project): { project: Project; dropped: boolean } {
   return { project: fresh, dropped: changedFiles(stored.config, stored.draft).length > 0 }
 }
 
+// Beruhen beide auf denselben Dateien? Dann laesst sich Ungespeichertes umhaengen.
+const sameBase = (a: Draft, b: Draft) => DATA_FILES.every((file) => a.source!.files[file] === b.source!.files[file]) && a.source!.config === b.source!.config
+
 const CHECK_TEXT: Record<PullStatus['checks'], string> = {
-  none: 'Keine Prüfung gestartet',
+  none: 'Prüfung startet gleich',
   pending: 'Prüfung läuft',
   success: 'Prüfung bestanden',
   failure: 'Prüfung fehlgeschlagen',
@@ -85,25 +87,91 @@ const POLL_MS = 5000
 // Kommt so lange kein Lauf, gibt es vermutlich keinen, etwa ohne Workflow im Repo.
 const START_TIMEOUT_MS = 60000
 
-// Speichern in den Arbeitszweig, Veroeffentlichen als Pull Request, Zusammenfuehren.
-function PublishPanel({ project, remote, onSaved, onReopen }: { project: Project; remote: RemoteState; onSaved: (draft: Draft) => void; onReopen: () => Promise<void> }) {
+const formatDate = (date: string) => new Date(date).toLocaleString('de-DE', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+type StepState = 'todo' | 'active' | 'done' | 'error'
+
+const STEP_COLOR: Record<StepState, string> = { todo: 'grey.400', active: 'primary.main', done: 'success.main', error: 'error.main' }
+
+// Ein Schritt im Weg vom Browser bis auf die Website, mit Punkt und Verbindungslinie.
+function Step({ title, state, last = false, children }: { title: string; state: StepState; last?: boolean; children?: ReactNode }) {
+  const color = STEP_COLOR[state]
+  return (
+    <Box component="li" sx={{ display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr)', columnGap: 1.5 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+        <Box sx={{ width: 12, height: 12, mt: '5px', flexShrink: 0, borderRadius: '50%', border: 2, borderColor: color, bgcolor: state === 'todo' ? 'transparent' : color }} />
+        {!last && <Box sx={{ flex: 1, width: 2, my: 0.5, bgcolor: 'divider' }} />}
+      </Box>
+      <Box sx={{ minWidth: 0, pb: last ? 0 : 2.5 }}>
+        <Typography variant="subtitle2" component="h3" sx={{ color: state === 'todo' ? 'text.secondary' : 'text.primary' }}>
+          {title}
+        </Typography>
+        {children}
+      </Box>
+    </Box>
+  )
+}
+
+function Commits({ entries }: { entries: HistoryEntry[] }) {
+  return (
+    <Box component="ul" sx={{ listStyle: 'none', m: 0, mt: 0.5, p: 0 }}>
+      {entries.map((entry) => (
+        <Box component="li" key={entry.sha} sx={{ typography: 'body2', py: 0.25 }}>
+          <ExternalLink href={entry.url}>{entry.message}</ExternalLink>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            {entry.author} · {formatDate(entry.date)}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+const Hint = ({ children }: { children: ReactNode }) => (
+  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+    {children}
+  </Typography>
+)
+
+// Der Weg einer Aenderung als kleine Historie: im Browser, gespeichert im eigenen
+// Arbeitszweig, geprueft, veroeffentlicht. Nach gruener Pruefung fuehrt das Daten-Repo
+// selbst zusammen; hier wird nur darauf gewartet.
+function PublishPanel({
+  project,
+  remote,
+  errors,
+  onSaved,
+  onPublished,
+  onDiscarded,
+}: {
+  project: Project
+  remote: RemoteState
+  errors: number
+  onSaved: (draft: Draft) => void
+  onPublished: () => Promise<void>
+  onDiscarded: () => Promise<void>
+}) {
   const { getToken, login } = useAuth()
   const { config, draft } = project
   const changed = useMemo(() => changedFiles(config, draft), [config, draft])
+  const changes = useMemo(() => changedRecords(config, draft), [config, draft])
+  const total = changes.reduce((sum, row) => sum + row.added + row.changed + row.removed, 0)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [loadedPull, setPull] = useState<PullStatus | null>(null)
   // Der Stand, fuer den vergeblich auf eine Pruefung gewartet wurde
   const [noRunFor, setNoRunFor] = useState('')
-  const [merged, setMerged] = useState(false)
+  const [justPublished, setJustPublished] = useState(false)
+  const [log, setLog] = useState<{ head: string; saved: HistoryEntry[]; published: HistoryEntry[] } | null>(null)
   const client = useMemo(() => createClient(getToken), [getToken])
-  // Ohne Arbeitszweig gibt es keinen offenen Pull Request. Ein Ergebnis zu einem aelteren
-  // Stand sagt nichts ueber den jetzigen, etwa direkt nach erneutem Speichern.
-  const pull = !remote.onBranch || !loadedPull ? null : loadedPull.head === remote.head ? loadedPull : { ...loadedPull, checks: 'none' as const, mergeable: null }
+  // Ohne Arbeitszweig gibt es keinen Pull Request. Ein Ergebnis zu einem aelteren Stand
+  // sagt nichts ueber den jetzigen, etwa direkt nach erneutem Speichern.
+  const pull = !remote.onBranch || !loadedPull ? null : loadedPull.head === remote.head ? loadedPull : { ...loadedPull, checks: 'none' as const, mergeable: null, merged: false }
   // Bei einer Kollision startet GitHub keine Pruefung, darauf zu warten waere vergeblich.
-  const waitingForStart = pull?.checks === 'none' && pull.mergeable !== false && noRunFor !== remote.head
-  const unsettled = pull !== null && (waitingForStart || pull.checks === 'pending' || pull.mergeable === null)
+  const waitingForStart = pull !== null && !pull.merged && pull.checks === 'none' && pull.mergeable !== false && noRunFor !== remote.head
+  const unsettled = pull !== null && !pull.merged && (waitingForStart || pull.checks === 'pending' || pull.mergeable === null)
+  const merged = pull?.merged === true
 
   const run = async (task: () => Promise<void>) => {
     setBusy(true)
@@ -117,7 +185,17 @@ function PublishPanel({ project, remote, onSaved, onReopen }: { project: Project
     }
   }
 
-  const refresh = () => run(async () => setPull(await pullStatus(client, remote)))
+  useEffect(() => {
+    let active = true
+    history(client, remote).then(
+      (next) => active && setLog({ head: remote.head, ...next }),
+      // Ohne Historie geht alles andere trotzdem.
+      () => active && setLog(null),
+    )
+    return () => {
+      active = false
+    }
+  }, [client, remote])
 
   useEffect(() => {
     if (!remote.onBranch) {
@@ -159,9 +237,25 @@ function PublishPanel({ project, remote, onSaved, onReopen }: { project: Project
     return () => window.clearTimeout(timer)
   }, [waitingForStart, remote.head])
 
+  // Veroeffentlicht: Ab jetzt gilt wieder main. Jeder Stand nur einmal, auch wenn das
+  // Neuoeffnen die Komponente zwischendurch neu zeichnet.
+  const finished = useRef('')
+  useEffect(() => {
+    if (!merged || finished.current === remote.head) {
+      return
+    }
+    finished.current = remote.head
+    closeBranch(client, remote)
+      .then(() => {
+        setJustPublished(true)
+        return onPublished()
+      })
+      .catch((reason: Error) => setError(reason.message))
+  }, [merged, client, remote, onPublished])
+
   const save = () =>
     run(async () => {
-      setMerged(false)
+      setJustPublished(false)
       const files: Record<string, string> = { ...buildFiles(config, draft), [CONFIG_FILE]: configText(config) }
       const text = message.trim() || `Bearbeitung: ${changed.join(', ')}`
       const state = await saveRemote(client, remote, Object.fromEntries(changed.map((file) => [file, files[file]])), text)
@@ -172,21 +266,18 @@ function PublishPanel({ project, remote, onSaved, onReopen }: { project: Project
 
   const publishNow = () =>
     run(async () => {
-      setPull(await publish(client, remote, `Werkverzeichnis: Änderungen von ${login}`, 'Aus der Verwaltung veröffentlicht. Die Prüfung läuft automatisch.'))
+      setPull(await publish(client, remote, `Werkverzeichnis: Änderungen von ${login}`, 'Aus der Verwaltung veröffentlicht. Nach bestandener Prüfung wird automatisch zusammengeführt.'))
     })
 
+  // Nur fuer Daten-Repos, deren Pruefung noch nicht selbst zusammenfuehrt.
   const merge = () =>
     run(async () => {
-      if (!pull) {
-        return
+      if (pull) {
+        await mergePull(client, remote, pull.number)
+        await onPublished()
+        setJustPublished(true)
+        setPull(null)
       }
-      if (pull.checks !== 'success' && !window.confirm(`Der Pull Request hat den Stand „${CHECK_TEXT[pull.checks]}“. Trotzdem zusammenführen?`)) {
-        return
-      }
-      await mergePull(client, remote, pull.number)
-      setMerged(true)
-      await onReopen()
-      setPull(null)
     })
 
   const discard = () =>
@@ -198,53 +289,119 @@ function PublishPanel({ project, remote, onSaved, onReopen }: { project: Project
       if (!confirmed) {
         return
       }
-      setMerged(false)
+      setJustPublished(false)
       await discardRemote(client, remote)
       setPull(null)
-      await onReopen()
+      await onDiscarded()
     })
 
+  const blocked = busy || merged
+  const saved = log?.head === remote.head ? log.saved : []
+  const published = log?.published ?? []
+  const savedState: StepState = !remote.onBranch ? 'todo' : pull ? 'done' : 'active'
+  const checkState: StepState = !pull ? 'todo' : pull.checks === 'failure' || pull.mergeable === false ? 'error' : pull.checks === 'success' ? 'done' : 'active'
+
   return (
-    <Stack spacing={1.5}>
-      <Typography variant="body2" color="text.secondary">
-        Übernommene Einträge liegen zuerst nur in diesem Browser. „Nach GitHub speichern“ sichert sie in deinem Arbeitszweig <code>{remote.branch}</code>, öffentlich werden sie erst mit
-        „Veröffentlichen“.
-      </Typography>
-      <TextField size="small" fullWidth label="Was wurde geändert?" placeholder={`Bearbeitung: ${changed.join(', ') || '…'}`} value={message} onChange={(event) => setMessage(event.target.value)} />
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        <Button variant="contained" size="small" disabled={busy || changed.length === 0} onClick={save}>
-          Nach GitHub speichern
-        </Button>
-        <Button variant="outlined" size="small" disabled={busy || !remote.onBranch || changed.length > 0 || pull !== null} onClick={publishNow}>
-          Veröffentlichen
-        </Button>
-        {remote.onBranch && (
-          <Button color="error" size="small" disabled={busy} onClick={discard}>
-            Gespeichertes verwerfen
-          </Button>
-        )}
-      </Stack>
-      {pull && (
-        <Alert severity={pull.checks === 'failure' ? 'error' : pull.checks === 'success' && pull.mergeable !== false ? 'success' : 'info'}>
-          <ExternalLink href={pull.url}>Pull Request #{pull.number}</ExternalLink>: {waitingForStart ? 'Prüfung startet gleich' : CHECK_TEXT[pull.checks]}
-          {pull.mergeable === false ? '. Kollidiert mit inzwischen Veröffentlichtem.' : '.'}
-          {changed.length > 0 && ' Noch nicht Gespeichertes bitte zuerst speichern. Es kommt dann in diesen Pull Request und wird mitgeprüft.'}
-          <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
-            <Button color="inherit" size="small" disabled={busy} onClick={refresh}>
-              Aktualisieren
-            </Button>
-            {/* Zusammenfuehren laedt das Verzeichnis neu, Ungespeichertes ginge dabei verloren. */}
-            <Button color="inherit" size="small" disabled={busy || waitingForStart || pull.checks === 'pending' || pull.mergeable === false || changed.length > 0} onClick={merge}>
-              Zusammenführen
-            </Button>
-          </Stack>
-        </Alert>
-      )}
-      {merged && (
-        <Alert severity="success" onClose={() => setMerged(false)}>
-          Zusammengeführt. Die öffentliche Website wird jetzt neu gebaut. Bis die Änderungen dort sichtbar sind, können einige Minuten vergehen, danach hilft notfalls neu laden.
-        </Alert>
-      )}
+    <Stack spacing={2}>
+      <Box>
+        <Typography variant="h6" component="h2">
+          Speichern und veröffentlichen
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {remote.target.owner}/{remote.target.repo}
+        </Typography>
+      </Box>
+      <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        <Step title={total > 0 ? `Nicht gespeichert (${total})` : 'Nicht gespeichert'} state={total > 0 ? 'error' : 'todo'}>
+          {total === 0 ? (
+            <Hint>Keine offenen Änderungen in diesem Browser.</Hint>
+          ) : (
+            <>
+              <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5, typography: 'body2', color: 'text.secondary' }}>
+                {changes.map((row) => (
+                  <li key={row.label}>
+                    {row.label}: {[row.added && `${row.added} neu`, row.changed && `${row.changed} geändert`, row.removed && `${row.removed} gelöscht`].filter(Boolean).join(', ')}
+                  </li>
+                ))}
+              </Box>
+              <Hint>Liegt nur in diesem Browser.</Hint>
+            </>
+          )}
+          {changed.length > 0 && (
+            <Stack spacing={1} sx={{ mt: 1 }}>
+              <TextField size="small" fullWidth label="Was wurde geändert?" placeholder={`Bearbeitung: ${changed.join(', ')}`} value={message} onChange={(event) => setMessage(event.target.value)} />
+              <Box>
+                <Button variant="contained" size="small" disabled={blocked} onClick={save}>
+                  Speichern
+                </Button>
+              </Box>
+            </Stack>
+          )}
+        </Step>
+        <Step title="Gespeichert, noch nicht öffentlich" state={savedState}>
+          {!remote.onBranch ? (
+            <Hint>Gespeichertes landet in deinem Arbeitszweig {remote.branch} und ist erst nach dem Veröffentlichen auf der Website.</Hint>
+          ) : (
+            <>
+              <Commits entries={saved} />
+              {!pull && (
+                <Hint>
+                  {changed.length > 0
+                    ? 'Erst das noch nicht Gespeicherte speichern, dann veröffentlichen.'
+                    : errors > 0
+                      ? `Vor dem Veröffentlichen ${errors === 1 ? 'den Fehler' : `die ${errors} Fehler`} unten beheben.`
+                      : 'Noch nicht auf der Website. Dafür jetzt veröffentlichen.'}
+                </Hint>
+              )}
+              <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
+                {!pull && (
+                  <Button variant="contained" size="small" disabled={blocked || changed.length > 0 || errors > 0} onClick={publishNow}>
+                    Veröffentlichen
+                  </Button>
+                )}
+                <Button color="error" size="small" disabled={blocked} onClick={discard}>
+                  Verwerfen
+                </Button>
+              </Stack>
+            </>
+          )}
+        </Step>
+        <Step title="Prüfung" state={checkState}>
+          {!pull ? (
+            <Hint>Startet beim Veröffentlichen. Ist sie bestanden, geht alles automatisch auf die Website.</Hint>
+          ) : (
+            <>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.25 }}>
+                {unsettled && <CircularProgress size={14} />}
+                <Typography variant="body2">
+                  <ExternalLink href={pull.url}>#{pull.number}</ExternalLink> {waitingForStart ? CHECK_TEXT.none : pull.checks === 'none' ? 'Keine Prüfung gestartet' : CHECK_TEXT[pull.checks]}
+                </Typography>
+              </Stack>
+              {pull.mergeable === false ? (
+                <Hint>Kollidiert mit inzwischen Veröffentlichtem. Bitte verwerfen und neu bearbeiten.</Hint>
+              ) : pull.checks === 'failure' ? (
+                <Hint>Im Pull Request steht, was nicht stimmt. Korrigieren und speichern, dann läuft die Prüfung neu.</Hint>
+              ) : unsettled ? (
+                <Hint>Danach wird automatisch veröffentlicht. Die Seite muss dafür nicht offen bleiben.</Hint>
+              ) : null}
+              {/* Fuehrt das Daten-Repo nicht selbst zusammen, geht es nach gruener Pruefung hier. */}
+              {!unsettled && pull.checks === 'success' && pull.mergeable === true && (
+                <Button variant="contained" size="small" disabled={blocked || changed.length > 0} onClick={merge} sx={{ mt: 1 }}>
+                  Zusammenführen
+                </Button>
+              )}
+            </>
+          )}
+        </Step>
+        <Step title="Veröffentlicht" state={justPublished ? 'done' : 'todo'} last>
+          {justPublished && (
+            <Alert severity="success" onClose={() => setJustPublished(false)} sx={{ mt: 0.5 }}>
+              Veröffentlicht. Die Website wird jetzt neu gebaut, das dauert einige Minuten.
+            </Alert>
+          )}
+          {published.length > 0 ? <Commits entries={published} /> : <Hint>Hier steht, was zuletzt auf die Website ging.</Hint>}
+        </Step>
+      </Box>
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
   )
@@ -298,37 +455,8 @@ function SetupPanel({ config, draft, onConfig }: { config: Config; draft: Draft;
 
 type EditorTab = 'daten' | 'import' | 'einrichtung' | 'export'
 
-// Kopf der Spalte: der rote Zaehler nennt, wie viele Datensaetze noch nicht gespeichert sind.
-function SaveHeader({ config, draft, remote }: { config: Config; draft: Draft; remote: RemoteState }) {
-  const changes = useMemo(() => changedRecords(config, draft), [config, draft])
-  const total = changes.reduce((sum, row) => sum + row.added + row.changed + row.removed, 0)
-  return (
-    <>
-      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-        <Typography variant="h6" component="h2">
-          Änderungen speichern
-        </Typography>
-        {total > 0 && <Badge badgeContent={total} max={999} color="error" aria-label={`${total} noch nicht gespeichert`} sx={{ '& .MuiBadge-badge': { position: 'static', transform: 'none' } }} />}
-      </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        {remote.target.owner}/{remote.target.repo}. {total === 0 ? 'Alles gespeichert.' : 'Noch nicht gespeichert:'}
-      </Typography>
-      {total > 0 && (
-        <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5, typography: 'body2', color: 'text.secondary' }}>
-          {changes.map((row) => (
-            <li key={row.label}>
-              {row.label}: {[row.added && `${row.added} neu`, row.changed && `${row.changed} geändert`, row.removed && `${row.removed} gelöscht`].filter(Boolean).join(', ')}
-            </li>
-          ))}
-        </Box>
-      )}
-    </>
-  )
-}
-
 // Nur was beim Speichern zaehlt. Es gilt das Uebernommene, ein offenes Formular noch nicht.
-function SaveChecks({ config, draft, onFix }: { config: Config; draft: Draft; onFix: () => void }) {
-  const errors = useMemo(() => runChecks(config, draft).filter((check) => check.level === 'error'), [config, draft])
+function SaveChecks({ errors, onFix }: { errors: Check[]; onFix: () => void }) {
   return (
     <Stack spacing={1}>
       <Typography variant="subtitle1" component="h3">
@@ -375,6 +503,34 @@ export function EditorPage({ setup, onName }: { setup: string; onName: (name: st
     const { files, config, state } = await openRemote(client, DEFAULT_TARGET, login)
     return projectFrom(files, config, state, setup)
   }, [client, login, setup])
+
+  const current = useRef(project)
+  useEffect(() => {
+    current.current = project
+  }, [project])
+
+  // Nach dem Veroeffentlichen gilt wieder main. Was inzwischen bearbeitet, aber nicht
+  // gespeichert wurde, bleibt, wenn main genau den veroeffentlichten Stand enthaelt.
+  const reopenPublished = useCallback(async () => {
+    const fresh = await openProject()
+    const now = current.current
+    if (!now || changedFiles(now.config, now.draft).length === 0) {
+      setProject(fresh)
+    } else if (sameBase(now.draft, fresh.draft)) {
+      setProject({ config: now.config, draft: { ...now.draft, source: { ...now.draft.source!, remote: fresh.draft.source!.remote } } })
+    } else {
+      setProject(fresh)
+      setDropped(true)
+    }
+  }, [openProject])
+
+  const reopenDiscarded = useCallback(async () => {
+    setProject(await openProject())
+    setDropped(false)
+  }, [openProject])
+
+  // Fehler, die vor dem Veroeffentlichen behoben sein muessen. Es gilt das Uebernommene.
+  const saveErrors = useMemo(() => (project ? runChecks(project.config, project.draft).filter((check) => check.level === 'error') : []), [project])
 
   useEffect(() => {
     let active = true
@@ -441,23 +597,14 @@ export function EditorPage({ setup, onName }: { setup: string; onName: (name: st
       <Container maxWidth="xl" sx={{ py: 3 }}>
         <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '360px minmax(0, 1fr)' }, alignItems: 'flex-start' }}>
           <Paper variant="outlined" component="aside" sx={{ p: 2, minWidth: 0, position: { lg: 'sticky' }, top: { lg: 16 }, maxHeight: { lg: 'calc(100vh - 112px)' }, overflow: { lg: 'auto' } }}>
-            <SaveHeader config={config} draft={draft} remote={remote} />
             {dropped && (
-              <Alert severity="warning" sx={{ mt: 1.5 }}>
+              <Alert severity="warning" onClose={() => setDropped(false)} sx={{ mb: 2 }}>
                 Das Verzeichnis hat sich inzwischen geändert. Nicht gespeicherte Änderungen aus diesem Browser wurden deshalb verworfen.
               </Alert>
             )}
+            <PublishPanel project={project} remote={remote} errors={saveErrors.length} onSaved={setDraft} onPublished={reopenPublished} onDiscarded={reopenDiscarded} />
             <Divider sx={{ my: 2 }} />
-            <PublishPanel
-              project={project}
-              remote={remote}
-              onSaved={setDraft}
-              onReopen={async () => {
-                setProject(await openProject())
-              }}
-            />
-            <Divider sx={{ my: 2 }} />
-            <SaveChecks config={config} draft={draft} onFix={() => setDraft(createMissingExpressions(draft))} />
+            <SaveChecks errors={saveErrors} onFix={() => setDraft(createMissingExpressions(draft))} />
           </Paper>
           <Box sx={{ minWidth: 0 }}>
             <Tabs value={tab} onChange={(_, value: EditorTab) => setTab(value)} aria-label="Bereiche der Verwaltung" sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>

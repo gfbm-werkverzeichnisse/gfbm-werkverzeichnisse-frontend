@@ -47,6 +47,9 @@ interface Stored {
   draft: Draft
 }
 
+// Darunter reicht die Hoehe nicht fuer festen Kopf, feste Leiste und Inhalt dazwischen.
+const LOW_WINDOW = '@media (max-height: 760px)'
+
 // Nur Bequemlichkeit: Ohne Speicher im Browser beginnt der Baukasten einfach neu.
 function loadStored(): Stored | null {
   try {
@@ -237,8 +240,10 @@ export function BaukastenPage({ onFinished }: { onFinished: (setup: string) => v
   }
 
   return (
-    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      {/* Schritte und Ueberschrift bleiben stehen, nur der Inhalt darunter scrollt. */}
+    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', [LOW_WINDOW]: { overflow: 'auto' } }}>
+      {/* Schritte und Ueberschrift bleiben stehen, nur der Inhalt darunter scrollt. In einem
+          niedrigen Fenster bliebe dafuer zu wenig Platz: Dort scrollt alles, nur die Leiste
+          mit den Knoepfen bleibt unten stehen. */}
       <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
         <Container maxWidth="xl" sx={{ pt: { xs: 2, sm: 3 }, pb: 2 }}>
           <Stepper nonLinear activeStep={step} sx={{ mb: STEP_HEADINGS[step].title ? { xs: 2, sm: 3 } : 0, maxWidth: 760 }}>
@@ -273,12 +278,12 @@ export function BaukastenPage({ onFinished }: { onFinished: (setup: string) => v
           )}
         </Container>
       </Box>
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', [LOW_WINDOW]: { flex: 'none', minHeight: 'auto', overflow: 'visible' } }}>
         <Container maxWidth="xl" sx={{ py: 3 }}>
           {body}
         </Container>
       </Box>
-      <Paper square elevation={0} sx={{ flexShrink: 0, borderTop: 1, borderColor: 'divider' }}>
+      <Paper square elevation={0} sx={{ flexShrink: 0, borderTop: 1, borderColor: 'divider', [LOW_WINDOW]: { position: 'sticky', bottom: 0, zIndex: 1, mt: 'auto' } }}>
         <Container maxWidth="xl" sx={{ pt: 2, pb: 'calc(20px + env(safe-area-inset-bottom))' }}>
           <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
             <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0 }}>

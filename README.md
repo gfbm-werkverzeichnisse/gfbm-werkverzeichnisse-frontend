@@ -68,16 +68,21 @@ getrennt, weil alle Projekte eines Kontos dieselbe Adresse `<owner>.github.io` t
 
 In der Bearbeitung geht es so ins Daten-Repo (`src/baukasten/github.ts`):
 
-1. **Nach GitHub speichern** ist ein Commit in den eigenen Zweig `redaktion/<login>`, nie
+1. **Speichern** ist ein Commit in den eigenen Zweig `redaktion/<login>`, nie
    auf `main`. Beim nächsten Öffnen geht es dort weiter.
 2. **Veröffentlichen** öffnet einen Pull Request nach `main`. Der Workflow
    `.github/workflows/pruefen.yml` im Daten-Repo prüft ihn mit `validate.py` und dem
-   MeLODy-Export.
-3. **Zusammenführen** geht nach grüner Prüfung direkt aus dem Editor, als ein Commit.
-   Der Arbeitszweig wird danach gelöscht; nach dem Push auf `main` stößt das Daten-Repo
-   den Neubau dieser Seite an.
-4. **Gespeichertes verwerfen** schließt einen offenen Pull Request und löscht den
-   Arbeitszweig, solange er nicht zusammengeführt ist. Danach gilt wieder `main`.
+   MeLODy-Export. Erst ohne Fehler in der Prüfung der Seitenleiste lässt sich veröffentlichen.
+3. Ist die Prüfung grün, **führt der Workflow selbst zusammen** (Job `veroeffentlichen`),
+   löscht den Arbeitszweig und baut die Website neu. Dafür braucht es keine Einstellung im
+   Repo, und die Verwaltung muss nicht offen bleiben. Bei roter Prüfung bleibt der Pull
+   Request offen. Daten-Repos ohne diesen Job führen nach grüner Prüfung per Knopf zusammen.
+4. **Verwerfen** schließt einen offenen Pull Request und löscht den Arbeitszweig. Danach
+   gilt wieder `main`.
+
+Die Seitenleiste zeigt diesen Weg als kleine Historie: was nur im Browser liegt, was
+gespeichert, aber noch nicht öffentlich ist, den Stand der Prüfung und die letzten
+Veröffentlichungen.
 
 Welches Repo und welcher Ordner bearbeitet werden, legen beim Bauen
 `VITE_DATA_REPO`, `VITE_DATA_PATH` und `VITE_DATA_BRANCH` fest (Vorgabe:

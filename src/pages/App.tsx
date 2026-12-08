@@ -58,6 +58,8 @@ function App() {
         <Box
           sx={{
             height: '100vh',
+            // Auf dem Handy ist 100vh hoeher als der sichtbare Bereich, dvh nicht.
+            '@supports (height: 100dvh)': { height: '100dvh' },
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',

@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildCollections, buildFiles, changedFiles, changedRecords, CONFIG_FILE, configForDraft, configFromText, configText, DATA_FILES, draftFromFiles, entityUse, isManuscript, itemsOfSource, recordSearchIndex, runChecks, searchEntries, setupFiles, usageOf, withSourceItem } from '../src/baukasten/generate.ts'
-import { ConflictError, createClient, discardRemote, finishSetup, mergePull, openRemote, projectKey, publish, pullStatus, readSetup, saveRemote, whoAmI, type RemoteTarget } from '../src/baukasten/github.ts'
+import { closeBranch, ConflictError, createClient, discardRemote, finishSetup, history, mergePull, openRemote, projectKey, publish, pullStatus, readSetup, saveRemote, whoAmI, type RemoteTarget } from '../src/baukasten/github.ts'
 import { configFromPreset, ENTITIES, withEntity } from '../src/baukasten/model.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -24,10 +24,10 @@ const check = (condition: boolean, message: string) => {
 
 // --- Ein kleines GitHub: Commits mit vollstaendigem Dateibaum, Zweige, Pull Requests. ---
 type Tree = Record<string, string>
-const commits = new Map<string, { tree: string; parents: string[] }>()
+const commits = new Map<string, { tree: string; parents: string[]; message?: string }>()
 const trees = new Map<string, Tree>()
 const refs = new Map<string, string>()
-const pulls: { number: number; head: string; base: string; open: boolean }[] = []
+const pulls: { number: number; head: string; base: string; open: boolean; mergedSha?: string }[] = []
 const runs = new Map<string, { status: string; conclusion: string | null }[]>()
 let counter = 0
 const newSha = () => `sha${(counter += 1)}`
@@ -36,6 +36,9 @@ const initialTree: Tree = Object.fromEntries(DATA_FILES.map((file) => [`${folder
 trees.set('t0', initialTree)
 commits.set('c0', { tree: 't0', parents: [] })
 refs.set('main', 'c0')
+
+const rawCommit = (sha: string) => ({ sha, html_url: `https://example.org/commit/${sha}`, author: { login: 'redakteurin' }, commit: { message: `${commits.get(sha)?.message ?? sha}
+Details`, author: { name: 'R', date: '2026-01-01T00:00:00Z' } } })
 
 const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -69,7 +72,7 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
   }
   if (route === '/git/commits' && method === 'POST') {
     const sha = newSha()
-    commits.set(sha, { tree: body.tree, parents: body.parents })
+    commits.set(sha, { tree: body.tree, parents: body.parents, message: body.message })
     return json(201, { sha })
   }
   if (route === '/git/refs' && method === 'POST') {
@@ -95,7 +98,14 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
   }
   if (route === '/pulls' && method === 'GET') {
     const head = url.searchParams.get('head')!.split(':')[1]
-    return json(200, pulls.filter((pull) => pull.open && pull.head === head).map((pull) => ({ number: pull.number, html_url: `https://example.org/pull/${pull.number}`, mergeable: null, head: { sha: refs.get(pull.head) } })))
+    const open = url.searchParams.get('state') !== 'closed'
+    return json(
+      200,
+      pulls
+        .filter((pull) => pull.open === open && pull.head === head)
+        .reverse()
+        .map((pull) => ({ number: pull.number, html_url: `https://example.org/pull/${pull.number}`, mergeable: null, merged_at: pull.mergedSha ? '2026-01-01T00:00:00Z' : null, head: { sha: pull.mergedSha ?? refs.get(pull.head) } })),
+    )
   }
   if (route === '/pulls' && method === 'POST') {
     pulls.push({ number: pulls.length + 1, head: body.head, base: body.base, open: true })
@@ -110,6 +120,26 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
     const pull = pulls[Number(match[1]) - 1]
     return json(200, { number: pull.number, html_url: `https://example.org/pull/${pull.number}`, mergeable: true, head: { sha: refs.get(pull.head) } })
   }
+  match = route.match(/^\/compare\/([^.]+)\.\.\.(.+)$/)
+  if (match) {
+    // Die Commits, die von main aus nicht erreichbar sind, das Aelteste zuerst.
+    const reachable = new Set<string>()
+    for (let sha: string | undefined = refs.get(match[1]); sha; sha = commits.get(sha)?.parents[0]) {
+      reachable.add(sha)
+    }
+    const list: string[] = []
+    for (let sha: string | undefined = match[2]; sha && !reachable.has(sha); sha = commits.get(sha)?.parents[0]) {
+      list.unshift(sha)
+    }
+    return json(200, { commits: list.map(rawCommit) })
+  }
+  if (route === '/commits') {
+    const list: string[] = []
+    for (let sha: string | undefined = refs.get(url.searchParams.get('sha')!); sha && list.length < Number(url.searchParams.get('per_page')); sha = commits.get(sha)?.parents[0]) {
+      list.push(sha)
+    }
+    return json(200, list.map(rawCommit))
+  }
   if (route === '/actions/runs') {
     return json(200, { workflow_runs: runs.get(url.searchParams.get('head_sha')!) ?? [] })
   }
@@ -123,6 +153,7 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
     commits.set(sha, { tree: commits.get(refs.get(pull.head)!)!.tree, parents: [refs.get(pull.base)!] })
     refs.set(pull.base, sha)
     pull.open = false
+    pull.mergedSha = body.sha
     return json(200, { merged: true })
   }
   return json(404, { message: `Nicht nachgebaut: ${method} ${route}` })
@@ -185,7 +216,17 @@ runs.set(saved.head, [{ status: 'completed', conclusion: 'failure' }])
 check((await pullStatus(client, saved))?.checks === 'failure', 'Fehlgeschlagene Prüfung wird nicht erkannt')
 runs.set(saved.head, [{ status: 'completed', conclusion: 'success' }])
 check((await pullStatus(client, saved))?.checks === 'success', 'Grüne Prüfung wird nicht erkannt')
+const savedLog = await history(client, saved)
+check(savedLog.saved.length === 1 && savedLog.saved[0].message === 'Titel geändert', `Die Historie nennt das Gespeicherte nicht: ${JSON.stringify(savedLog.saved)}`)
+check(savedLog.published.length === 1 && savedLog.published[0].sha === 'c0', 'Die Historie nennt das Veröffentlichte nicht')
+check((await pullStatus(client, saved))?.merged === false, 'Ein offener Pull Request gilt als zusammengeführt')
 await mergePull(client, saved, status.number)
+const mergedStatus = await pullStatus(client, saved)
+check(mergedStatus?.merged === true && mergedStatus.number === status.number, 'Ein zusammengeführter Pull Request wird nicht erkannt')
+await closeBranch(client, saved)
+check((await pullStatus(client, { ...saved, head: 'anderer-stand' })) === null, 'Ein älterer zusammengeführter Stand gilt für einen neuen')
+const mainLog = await history(client, { ...saved, onBranch: false })
+check(mainLog.saved.length === 0 && mainLog.published[0].sha === refs.get('main'), 'Nach dem Zusammenführen steht der Stand nicht unter Veröffentlicht')
 check(fileOn('main', 'works.json').includes('(geändert)'), 'Nach dem Zusammenführen fehlt die Änderung auf main')
 check(!refs.has('redaktion/redakteurin'), 'Der Arbeitszweig bleibt nach dem Zusammenführen stehen')
 

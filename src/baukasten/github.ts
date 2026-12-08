@@ -4,9 +4,11 @@
 // - Jede Person arbeitet in einem eigenen Zweig redaktion/<login>. "Speichern" ist ein
 //   Commit dorthin, nie auf main.
 // - "Veroeffentlichen" oeffnet einen Pull Request nach main. Die Actions im Daten-Repo
-//   pruefen ihn mit validate.py und dem MeLODy-Export.
-// - Wer Schreibrechte hat, fuehrt ihn nach gruener Pruefung zusammen; danach entfaellt
+//   pruefen ihn mit validate.py und dem MeLODy-Export und fuehren ihn nach gruener
+//   Pruefung selbst zusammen (Job "veroeffentlichen" in pruefen.yml). Danach entfaellt
 //   der Zweig, und die naechste Arbeit beginnt wieder bei main.
+// - Fehlt dieser Job, etwa in einem aelteren Daten-Repo, fuehrt die Verwaltung nach
+//   gruener Pruefung auf Knopfdruck zusammen.
 //
 // Ausnahme ist das einmalige "Abschliessen" der Einrichtung: Es schreibt direkt nach main,
 // denn ob ein Verzeichnis eingerichtet ist, entscheidet die baukasten.json auf main.
@@ -143,12 +145,15 @@ export interface PullStatus {
   // null: GitHub rechnet noch
   mergeable: boolean | null
   checks: 'none' | 'pending' | 'success' | 'failure'
+  // Genau dieser Stand ist zusammengefuehrt, also veroeffentlicht.
+  merged: boolean
 }
 
 interface RawPull {
   number: number
   html_url: string
   mergeable: boolean | null
+  merged_at?: string | null
   head: { sha: string }
 }
 
@@ -157,10 +162,14 @@ async function openPull(client: Client, state: RemoteState): Promise<RawPull | n
   return pulls[0] ?? null
 }
 
+// Der Pull Request zum gespeicherten Stand: offen, oder schon zusammengefuehrt. null, wenn
+// es keinen gibt.
 export async function pullStatus(client: Client, state: RemoteState): Promise<PullStatus | null> {
   const listed = await openPull(client, state)
   if (!listed) {
-    return null
+    const closed = await client.request<RawPull[]>('GET', `${repoUrl(state.target)}/pulls?state=closed&head=${state.target.owner}:${state.branch}&sort=updated&direction=desc&per_page=5`)
+    const done = closed.find((pull) => pull.merged_at && pull.head.sha === state.head)
+    return done ? { number: done.number, url: done.html_url, head: done.head.sha, mergeable: true, checks: 'success', merged: true } : null
   }
   // Nur die Einzelabfrage nennt mergeable.
   const pull = await client.request<RawPull>('GET', `${repoUrl(state.target)}/pulls/${listed.number}`)
@@ -177,7 +186,7 @@ export async function pullStatus(client: Client, state: RemoteState): Promise<Pu
         : list.every((run) => run.conclusion === 'success' || run.conclusion === 'skipped')
           ? 'success'
           : 'failure'
-  return { number: pull.number, url: pull.html_url, head: pull.head.sha, mergeable: pull.mergeable, checks }
+  return { number: pull.number, url: pull.html_url, head: pull.head.sha, mergeable: pull.mergeable, checks, merged: false }
 }
 
 export async function publish(client: Client, state: RemoteState, title: string, body: string): Promise<PullStatus> {
@@ -209,6 +218,49 @@ export async function discardRemote(client: Client, state: RemoteState): Promise
     await client.request('PATCH', `${repoUrl(state.target)}/pulls/${pull.number}`, { state: 'closed' })
   }
   await client.request('DELETE', `${repoUrl(state.target)}/git/refs/heads/${state.branch}`)
+}
+
+// Nach dem Zusammenfuehren: Der Arbeitszweig entfaellt, falls die Pruefung ihn nicht schon
+// geloescht hat. Ein neuerer Stand darauf bleibt.
+export async function closeBranch(client: Client, state: RemoteState): Promise<void> {
+  if (state.branch !== state.target.base && (await branchHead(client, state.target, state.branch)) === state.head) {
+    await client.request('DELETE', `${repoUrl(state.target)}/git/refs/heads/${state.branch}`)
+  }
+}
+
+export interface HistoryEntry {
+  sha: string
+  message: string
+  author: string
+  date: string
+  url: string
+}
+
+interface RawCommit {
+  sha: string
+  html_url: string
+  author: { login: string } | null
+  commit: { message: string; author: { name: string; date: string } }
+}
+
+const entryOf = (raw: RawCommit): HistoryEntry => ({
+  sha: raw.sha,
+  message: raw.commit.message.split('\n')[0],
+  author: raw.author?.login ?? raw.commit.author.name,
+  date: raw.commit.author.date,
+  url: raw.html_url,
+})
+
+// Was im Arbeitszweig gespeichert, aber noch nicht veroeffentlicht ist, und was zuletzt
+// veroeffentlicht wurde. Jeweils das Neueste zuerst.
+export async function history(client: Client, state: RemoteState, published = 5): Promise<{ saved: HistoryEntry[]; published: HistoryEntry[] }> {
+  const url = repoUrl(state.target)
+  const path = state.target.path ? `&path=${encodeURIComponent(state.target.path.replace(/\/+$/, ''))}` : ''
+  const [compare, main] = await Promise.all([
+    state.onBranch ? client.request<{ commits: RawCommit[] }>('GET', `${url}/compare/${state.target.base}...${state.head}`) : Promise.resolve({ commits: [] }),
+    client.request<RawCommit[]>('GET', `${url}/commits?sha=${state.target.base}${path}&per_page=${published}`),
+  ])
+  return { saved: compare.commits.map(entryOf).reverse(), published: main.map(entryOf) }
 }
 
 // Fuehrt den Pull Request als ein Commit nach main und loescht den Arbeitszweig.
