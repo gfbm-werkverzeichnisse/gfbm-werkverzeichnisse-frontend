@@ -37,6 +37,10 @@ const FILES = [
   'bibliography.json',
 ]
 
+// Die Einrichtung aus der Verwaltung. Nach ihr richtet sich, welche Spalten die Website
+// zeigt. Fehlt sie (etwa bei den Beispieldaten), steht dort null und es gilt alles.
+const OPTIONAL_FILES = ['baukasten.json']
+
 function fail(...lines) {
   throw new Error(lines.join('\n'))
 }
@@ -80,7 +84,13 @@ async function readRepo({ repo, folder, branch }) {
   if (missing.length > 0) {
     fail(`In ${label}, Ordner ${prefix || '(Wurzel)'}, fehlen: ${missing.join(', ')}`, HELP)
   }
-  return { contents: entries, origin: `${label} (${commit.slice(0, 7)})` }
+  const optional = await Promise.all(
+    OPTIONAL_FILES.map(async (file) => {
+      const response = await request(`https://raw.githubusercontent.com/${repo}/${commit}/${prefix ? `${prefix}/` : ''}${file}`, `${label}: ${file}`)
+      return [file, response.ok ? Buffer.from(await response.arrayBuffer()) : null]
+    }),
+  )
+  return { contents: [...entries, ...optional], origin: `${label} (${commit.slice(0, 7)})` }
 }
 
 function readFolder(sourceDir) {
@@ -95,7 +105,8 @@ function readFolder(sourceDir) {
   if (missing.length > 0) {
     fail(`In ${sourceDir} fehlen: ${missing.join(', ')}`)
   }
-  return { contents: FILES.map((file) => [file, readFileSync(path.join(sourceDir, file))]), origin: sourceDir }
+  const all = [...FILES, ...OPTIONAL_FILES.filter((file) => existsSync(path.join(sourceDir, file)))]
+  return { contents: all.map((file) => [file, readFileSync(path.join(sourceDir, file))]), origin: sourceDir }
 }
 
 // Die Vorlage liegt als Geschwisterordner neben diesem Projekt, unter neuem oder altem Namen.
@@ -115,7 +126,14 @@ try {
   rmSync(targetDir, { recursive: true, force: true })
   mkdirSync(targetDir, { recursive: true })
   for (const [file, content] of contents) {
-    writeFileSync(path.join(targetDir, file), content)
+    if (content !== null) {
+      writeFileSync(path.join(targetDir, file), content)
+    }
+  }
+  for (const file of OPTIONAL_FILES) {
+    if (!existsSync(path.join(targetDir, file))) {
+      writeFileSync(path.join(targetDir, file), 'null\n')
+    }
   }
 
   console.log(`${FILES.length} Datendateien übernommen von ${origin}`)

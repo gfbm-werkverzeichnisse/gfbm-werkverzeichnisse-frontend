@@ -11,13 +11,17 @@ Auslieferung ohne Server oder Datenbank. Eingegeben wird in der Verwaltung (sieh
 Baukasten), gespeichert direkt im Daten-Repo.
 
 Dieser Code dient allen Werkverzeichnissen: Jedes Projekt-Repo aus der Vorlage baut damit
-über `.github/workflows/website.yml` seine eigene Seite. Leere Spalten und Bereiche ohne
-Einträge (etwa Quellen) blendet die Seite von selbst aus.
+über `.github/workflows/website.yml` seine eigene Seite. Spalten, Filter und Angaben auf
+der Werkseite richten sich nach der Einrichtung (`baukasten.json`) und den Daten
+(`src/siteFields.ts`): Was die Einrichtung nicht vorsieht oder nirgends eingetragen ist,
+erscheint nicht. Lasso zeigt so Stimmen, Textdichter und Ausgaben, ein Verzeichnis mit
+Instrumentalmusik Gattung, Besetzung und Entstehung. Bereiche ohne Einträge (etwa Quellen)
+fallen ebenso weg.
 
 ## Wie die Daten hierherkommen
 
 `scripts/sync-data.mjs` holt bei jedem Start die JSON-LD-Dateien eines
-Verzeichnisses nach `src/data/`, von wo sie ins Bundle eingebunden werden. Der Ordner
+Verzeichnisses und, wenn vorhanden, seine `baukasten.json` nach `src/data/`, von wo sie ins Bundle eingebunden werden. Der Ordner
 ist in `.gitignore` eingetragen. `src/catalogueData.ts` führt sie beim Laden in die
 Anzeigemodelle über und ergänzt die Gegenrichtung der Beziehungen.
 

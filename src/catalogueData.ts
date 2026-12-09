@@ -126,6 +126,17 @@ function instrumentationVoices(expression: RawExpression): number[] {
   return details.flatMap((detail) => (detail.quantity !== undefined && detail.medium === 'terms:Voices' ? [detail.quantity] : []))
 }
 
+// Die Besetzung als Text. Besteht sie nur aus einer Stimmenzahl (Lasso: "4 Stimmen"),
+// bleibt sie leer, denn die steht schon unter Stimmen.
+function instrumentationText(expression: RawExpression): string {
+  const instrumentation = expression.instrumentation ? rawInstrumentations.get(expression.instrumentation) : undefined
+  if (!instrumentation) {
+    return ''
+  }
+  const details = instrumentation.details ?? []
+  return details.length > 0 && details.every((detail) => detail.medium === 'terms:Voices') ? '' : instrumentation.label
+}
+
 function formatKey(key: RawExpression['key']): string {
   if (!key) {
     return ''
@@ -204,6 +215,7 @@ const expressions = new Map<string, Expression>(
         incipitCode: raw.incipit?.pae ?? '',
         dateCreated: dateText(raw.dateCreated),
         placeCreated: placeName(raw.placeCreated) ?? '',
+        instrumentation: instrumentationText(raw),
         notes: raw.notes ?? [],
       },
     ]

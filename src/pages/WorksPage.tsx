@@ -18,7 +18,6 @@ import {
 } from '@mui/x-data-grid'
 import { SiglumChip } from '../components/SiglumChip.tsx'
 import { SourceChip } from '../components/SourceChip.tsx'
-import { hideEmptyColumns } from '../emptyColumns.ts'
 import { AuthorOrSourceText } from '../helpers.tsx'
 import type { Work } from '../types.ts'
 import {
@@ -38,6 +37,7 @@ import { collectDistinct, hasActiveFilters, searchWorks, type WorksFilters } fro
 import { Highlight } from '../search/Highlight.tsx'
 import { WorksGridToolbar } from '../search/WorksGridToolbar.tsx'
 import { WorksSearchBar } from '../search/WorksSearchBar.tsx'
+import { shown } from '../siteFields.ts'
 
 interface Siglum {
   siglum: string
@@ -48,6 +48,9 @@ interface Row {
   id: string
   number: string
   title: string
+  genres: string
+  instrumentation: string
+  dateCreated: string
   voiceCounts: string
   prints: string
   printSigla: { siglum: string; earliest: boolean }[]
@@ -165,21 +168,26 @@ function SiglaCell<T extends { siglum: string }>({
   )
 }
 
-// Was ein Verzeichnis gar nicht erfasst, etwa Drucke bei einem Verzeichnis ohne Quellen,
-// erscheint nicht als leere Spalte.
-const HIDDEN_EMPTY_COLUMNS = hideEmptyColumns(
-  works.map((work) => ({
-    voiceCounts: work.voiceCounts,
-    prints: getWorkSources(work).filter(({ source }) => source.kind !== 'manuscript'),
-    textAuthorOrSource: formatTextAuthorOrSource(work),
-    editions: work.citations,
-    languages: work.languages,
-    siglaText: manuscriptSigla(work),
-  })),
-  ['voiceCounts', 'prints', 'textAuthorOrSource', 'editions', 'languages', 'siglaText'],
-)
+// Spalten nur fuer das, was die Einrichtung vorsieht und in den Daten vorkommt (siteFields.ts):
+// bei Lasso Stimmen, Textdichter und Ausgaben, bei Instrumentalmusik Gattung, Besetzung und
+// Entstehung.
+const SHOWN_COLUMNS: Partial<Record<keyof Row, boolean>> = {
+  genres: shown.genres,
+  instrumentation: shown.instrumentation,
+  dateCreated: shown.dateCreated,
+  voiceCounts: shown.voices,
+  prints: shown.prints,
+  textAuthorOrSource: shown.textAuthors || shown.textSources,
+  editions: shown.editions,
+  languages: shown.languages,
+  siglaText: shown.manuscripts,
+}
 
 function createColumns(onToggle: (workId: string) => void, query: string): GridColDef<Row>[] {
+  return allColumns(onToggle, query).filter((column) => SHOWN_COLUMNS[column.field as keyof Row] !== false)
+}
+
+function allColumns(onToggle: (workId: string) => void, query: string): GridColDef<Row>[] {
   return [
   {
     field: 'number',
@@ -237,6 +245,25 @@ function createColumns(onToggle: (workId: string) => void, query: string): GridC
       </Box>
     ),
   },
+  {
+    field: 'genres',
+    headerName: 'Gattung',
+    width: 150,
+    renderCell: (params: GridRenderCellParams<Row>) => <Highlight text={params.row.genres} query={query} />,
+  },
+  {
+    field: 'instrumentation',
+    headerName: 'Besetzung',
+    flex: 1,
+    minWidth: 140,
+    maxWidth: 260,
+    renderCell: (params: GridRenderCellParams<Row>) => (
+      <Box component="span" title={params.row.instrumentation} sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {params.row.instrumentation}
+      </Box>
+    ),
+  },
+  { field: 'dateCreated', headerName: 'Entstehung', width: 120 },
   { field: 'voiceCounts', headerName: 'Stimmen', width: 80 },
   {
     field: 'prints',
@@ -255,7 +282,7 @@ function createColumns(onToggle: (workId: string) => void, query: string): GridC
   },
   {
     field: 'textAuthorOrSource',
-    headerName: 'Textdichter / Textprovenienz',
+    headerName: shown.textAuthors && shown.textSources ? 'Textdichter / Textprovenienz' : shown.textAuthors ? 'Textdichter' : 'Textprovenienz',
     flex: 1,
     minWidth: 140,
     // Der Zellwert bleibt Text fuer Sortierung und Export, angezeigt werden dazu die Badges.
@@ -348,6 +375,9 @@ export function WorksPage({ filters, onFiltersChange }: WorksPageProps) {
         id: work['@id'],
         number: work.number,
         title: work.title,
+        genres: work.genres.join(', '),
+        instrumentation: work.expression?.instrumentation ?? '',
+        dateCreated: work.expression?.dateCreated ?? '',
         voiceCounts: work.voiceCounts.join(', '),
         prints: printSigla.join(', '),
         printSigla: printSigla.map((siglum) => ({
@@ -455,7 +485,7 @@ export function WorksPage({ filters, onFiltersChange }: WorksPageProps) {
           sortingMode="server"
           sortModel={sortModel}
           onSortModelChange={setSortModel}
-          initialState={{ pagination: { paginationModel: { pageSize: 100 } }, columns: { columnVisibilityModel: HIDDEN_EMPTY_COLUMNS } }}
+          initialState={{ pagination: { paginationModel: { pageSize: 100 } } }}
           pageSizeOptions={[25, 50, 100]}
           density="compact"
           disableRowSelectionOnClick

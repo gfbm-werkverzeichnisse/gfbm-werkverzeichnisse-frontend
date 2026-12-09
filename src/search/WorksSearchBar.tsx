@@ -4,6 +4,7 @@ import { catalogue, editions, getPerson, sources, textAuthorSearchNames, works }
 import { FilterBar, type FilterField } from './FilterBar'
 import { multiField, textField, yearRangeField } from './filterFields'
 import { defaultWorksFilters, type WorksFilters } from './filterWorks'
+import { shown } from '../siteFields'
 
 // Der Suchtext nennt nur, was das Verzeichnis auch enthaelt.
 const SEARCH_HINT = `Werke durchsuchen – ${[
@@ -42,18 +43,22 @@ export function WorksSearchBar({
     () => [
       textField('number', `${catalogue.catalogueAbbreviation}-Nummer`, 'z. B. 100 oder 100-2', 150),
       textField('title', 'Titel', 'z. B. Passio', 200),
-      multiField('textAuthors', 'Textdichter', authorOptions, {
-        getOptionLabel: authorLabel,
-        filterOptions: filterAuthorOptions,
-        sx: { minWidth: 240 },
-      }),
-      textField('textSources', 'Textprovenienz', 'z. B. Ps 6', 180),
-      multiField('voiceCounts', 'Stimmen', voiceCountOptions, { getOptionLabel: (option) => String(option) }),
-      textField('sources', 'Quellen', 'Sigle oder Bibliothek'),
-      yearRangeField('yearFrom', 'yearTo', 'Jahr der Quelle'),
-      textField('editions', 'Ausgabe', 'Band oder Nummer', 180),
-      // Ein Filter ohne einen einzigen Wert wuerde nur eine leere Auswahl zeigen.
-      ...(languageOptions.length > 0
+      // Filter nur fuer das, was das Verzeichnis zeigt (siteFields.ts): ein Filter ohne einen
+      // einzigen Wert wuerde nur eine leere Auswahl zeigen.
+      ...(shown.textAuthors
+        ? [
+            multiField<WorksFilters, string>('textAuthors', 'Textdichter', authorOptions, {
+              getOptionLabel: authorLabel,
+              filterOptions: filterAuthorOptions,
+              sx: { minWidth: 240 },
+            }),
+          ]
+        : []),
+      ...(shown.textSources ? [textField<WorksFilters>('textSources', 'Textprovenienz', 'z. B. Ps 6', 180)] : []),
+      ...(shown.voices ? [multiField<WorksFilters, number>('voiceCounts', 'Stimmen', voiceCountOptions, { getOptionLabel: (option) => String(option) })] : []),
+      ...(shown.sources ? [textField<WorksFilters>('sources', 'Quellen', 'Sigle oder Bibliothek'), yearRangeField<WorksFilters>('yearFrom', 'yearTo', 'Jahr der Quelle')] : []),
+      ...(shown.editions ? [textField<WorksFilters>('editions', 'Ausgabe', 'Band oder Nummer', 180)] : []),
+      ...(shown.languages && languageOptions.length > 0
         ? [multiField<WorksFilters, string>('languages', 'Sprache', languageOptions)]
         : []),
     ],

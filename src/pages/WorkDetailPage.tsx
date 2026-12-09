@@ -31,6 +31,7 @@ import { SourceChip } from '../components/SourceChip.tsx'
 import { RismBadge } from '../components/SourceRism.tsx'
 import { SourceTitlePage, TextWithSourceLinks } from '../components/SourceText.tsx'
 import { authorOrSourceLabel, AuthorOrSourceText } from '../helpers.tsx'
+import { configured } from '../siteFields.ts'
 import type { Expression, RawNote, Work, WorkInSource } from '../types.ts'
 import {
   catalogue,
@@ -371,7 +372,8 @@ export function WorkDetailPage() {
               <Fact label="Weitere Titel" labelWidth={130} value={work.variantTitles.join(' / ')} />
             </Box>
           )}
-          <Fact label="Gattung" labelWidth={130} value={work.genres.join(', ')} />
+          {configured('works.genres') && <Fact label="Gattung" labelWidth={130} value={work.genres.join(', ')} />}
+          <Fact label="Besetzung" labelWidth={130} value={expression?.instrumentation ?? ''} />
           <Fact label="Sprache" labelWidth={130} value={work.languages.join(', ')} />
           <Fact label="Stimmen" labelWidth={130} value={work.voiceCounts.join(', ')} />
           <Fact
@@ -399,7 +401,14 @@ export function WorkDetailPage() {
           <Fact
             label={authorOrSourceLabel(work.textAuthors.length > 0, work.textSources.length > 0)}
             labelWidth={130}
-            value={<AuthorOrSourceText authors={textAuthorLabels(work)} sources={work.textSources} />}
+            // Ohne Textdichter und Textprovenienz, etwa bei Instrumentalwerken, faellt die Zeile weg.
+            value={
+              work.textAuthors.length > 0 || work.textSources.length > 0 ? (
+                <AuthorOrSourceText authors={textAuthorLabels(work)} sources={work.textSources} />
+              ) : (
+                ''
+              )
+            }
           />
           <Fact
             label="Ausgaben"

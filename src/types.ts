@@ -234,6 +234,8 @@ export interface Expression {
   incipitCode: string
   dateCreated: string
   placeCreated: string
+  // Die Besetzung als Text, leer, wenn sie nur eine Stimmenzahl ist (die steht unter Stimmen)
+  instrumentation: string
   notes: RawNote[]
 }
 
