@@ -32,9 +32,17 @@ const ROLES: Option[] = [
   { value: 'terms:Composer', label: 'Komposition' },
   { value: 'terms:Lyricist', label: 'Text' },
 ]
+// Die vier Stufen aus dem MeLODy-Vokabular (melod-terms.ttl)
 const CERTAINTY: Option[] = [
+  { value: 'terms:HighCertainty', label: 'hoch' },
   { value: 'terms:MediumCertainty', label: 'mittel' },
   { value: 'terms:LowCertainty', label: 'gering' },
+  { value: 'terms:UnknownCertainty', label: 'unbekannt' },
+]
+// Mensurzeichen, wie die Regeln des MeLODy-Editors sie zulassen
+const METER_SYMBOLS: Option[] = [
+  { value: 'common', label: 'C' },
+  { value: 'cut', label: '¢ (durchgestrichen)' },
 ]
 
 export type Input =
@@ -51,7 +59,9 @@ export type Input =
   | { kind: 'refs'; to: EntityKey; create?: boolean }
   | { kind: 'langText' }
   | { kind: 'titles'; typed: boolean; max?: number }
-  | { kind: 'object'; parts: Part[] }
+  // editor: eine eigene Darstellung im Formular; gespeichert wird trotzdem nach parts.
+  // imprint: Erscheinungsangaben, date: ein Datum wie in MeLODy (siehe imprint.ts).
+  | { kind: 'object'; parts: Part[]; editor?: 'imprint' | 'date' }
   | { kind: 'rows'; parts: Part[]; addLabel: string; indexKey?: string; defaults?: Record<string, unknown> }
   | { kind: 'piece' }
   // Wird abgeleitet und nie eingegeben.
@@ -100,18 +110,29 @@ export interface EntityDef {
 
 const titles = (typed: boolean, max?: number): Input => ({ kind: 'titles', typed, max })
 const links: Input = { kind: 'links' }
+// Ein Datum wie in MeLODy: Text plus genau eine maschinenlesbare Form (Tag, Jahr, Spanne
+// "nicht vor/nicht nach" oder Dauer "Beginn/Ende"). Die Auswahl im Formular fuellt sie,
+// siehe imprint.ts; von Hand nur bei "Eigene Angabe".
 const dateInput: Input = {
   kind: 'object',
+  editor: 'date',
   parts: [
     { key: 'description', label: 'Wie in der Literatur', input: { kind: 'text', placeholder: 'um 1585' } },
-    { key: 'date', label: 'Maschinenlesbar', input: { kind: 'date' } },
+    { key: 'date', label: 'Tag', input: { kind: 'date' } },
+    { key: 'year', label: 'Jahr', input: { kind: 'text', placeholder: '1585' } },
+    { key: 'notBefore', label: 'Nicht vor', input: { kind: 'date' } },
+    { key: 'notAfter', label: 'Nicht nach', input: { kind: 'date' } },
+    { key: 'startDate', label: 'Beginn', input: { kind: 'date' } },
+    { key: 'endDate', label: 'Ende', input: { kind: 'date' } },
     { key: 'certainty', label: 'Sicherheit', input: { kind: 'select', options: CERTAINTY } },
   ],
 }
+// Datierung per Auswahl, siehe imprint.ts. Angabe, Von und Bis fuellt das Formular selbst.
 const publicationInput: Input = {
   kind: 'object',
+  editor: 'imprint',
   parts: [
-    { key: 'label', label: 'Angabe', input: { kind: 'text', placeholder: 'Löwen 1560' } },
+    { key: 'label', label: 'Angabe', input: { kind: 'text', placeholder: 'um 1601' } },
     { key: 'startDate', label: 'Von', input: { kind: 'date' } },
     { key: 'endDate', label: 'Bis', input: { kind: 'date' } },
     { key: 'place', label: 'Ort', input: { kind: 'ref', to: 'places', create: true } },
@@ -210,7 +231,7 @@ export const ENTITIES: EntityDef[] = [
           parts: [
             { key: 'meterCount', label: 'Zähler', input: { kind: 'number' } },
             { key: 'meterUnit', label: 'Nenner', input: { kind: 'number' } },
-            { key: 'meterSymbol', label: 'Zeichen', input: { kind: 'text', placeholder: 'C' } },
+            { key: 'meterSymbol', label: 'Zeichen', input: { kind: 'select', options: METER_SYMBOLS } },
             { key: 'description', label: 'Als Text', input: { kind: 'text', placeholder: 'wechselnd 3/4 und 6/8' } },
           ],
         },
@@ -231,7 +252,7 @@ export const ENTITIES: EntityDef[] = [
           ],
         },
       },
-      { key: 'dateCreated', label: 'Entstehungszeit', origin: 'melody', help: 'Angabe wie in der Literatur, dazu ein maschinenlesbares Datum.', input: dateInput },
+      { key: 'dateCreated', label: 'Entstehungszeit', origin: 'melody', help: 'Datum wie in MeLODy: Text wie in der Literatur, dazu Tag, Jahr oder Spanne.', input: dateInput },
       { key: 'placeCreated', label: 'Entstehungsort', origin: 'melody', help: 'Verweis auf einen Ort.', input: { kind: 'ref', to: 'places', create: true } },
       { key: 'citations', label: 'Fundstellen in Ausgaben', origin: 'wv', help: 'Wenn eine Fassung anderswo steht als das Werk.', input: citationsInput },
       { key: 'textSources', label: 'Textprovenienz', origin: 'wv', help: 'Wenn eine Fassung einen anderen Text vertont.', input: { kind: 'strings' } },
@@ -269,13 +290,13 @@ export const ENTITIES: EntityDef[] = [
           ],
         },
       },
-      { key: 'publication', label: 'Erscheinungsangaben', origin: 'melody', help: 'Ort, Verlag und Datum eines Drucks.', input: publicationInput },
+      { key: 'publication', label: 'Erscheinungsangaben', origin: 'melody', help: 'Ort, Verlag und Datum eines Drucks. Bei Handschriften steht das Datum in der Datierung der Handschrift.', input: publicationInput },
       { key: 'titlePages', label: 'Titelblatt', origin: 'melody', help: 'Diplomatische Wiedergabe.', input: { kind: 'rows', addLabel: 'Titelblatt ergänzen', parts: [{ key: 'html', label: 'Wortlaut', input: { kind: 'text', multiline: true, html: true } }] } },
       { key: 'contributors', label: 'Beteiligte', origin: 'melody', help: 'Etwa Schreiber*in oder Herausgeber*in.', input: contributorsInput },
       { key: 'partOfManifestation', label: 'Teil von', origin: 'melody', help: 'Etwa ein Stimmbuch innerhalb eines Sets.', input: { kind: 'ref', to: 'manifestations' } },
       { key: 'sourceType', label: 'Quellenart', origin: 'wv', help: 'Etwa Stimmbücher (6) oder Partitur.', input: { kind: 'text' } },
       { key: 'partbooks', label: 'Stimmbücher', origin: 'wv', help: 'Vorhandene Stimmbücher, etwa Cantus; Tenor; Bassus.', input: { kind: 'text' } },
-      { key: 'dating', label: 'Datierung der Handschrift', origin: 'wv', help: 'Text wie in der Literatur. Drucke tragen ihr Datum in den Erscheinungsangaben.', input: { kind: 'text', placeholder: 'um 1585' } },
+      { key: 'dating', label: 'Datierung der Handschrift', origin: 'wv', help: 'Datum wie in MeLODy, mit Text wie in der Literatur. Beim Export nach MeLODy wird daraus das Ereignis „Entstehung“ am Exemplar, denn eine Handschrift erscheint nicht. Drucke tragen ihr Datum in den Erscheinungsangaben.', input: dateInput },
       { key: 'literature', label: 'Literatur', origin: 'wv', help: 'Literaturangaben als Text.', input: { kind: 'strings' } },
       { key: 'sameAs', label: 'Externe Links', origin: 'melody', help: SAME_AS_HELP, input: links },
       { key: 'notes', label: 'Anmerkungen', origin: 'melody', help: 'Etwa zur Provenienz. Die Art „Beschreibung“ erscheint in der Quellenliste.', input: notesWith(['Beschreibung']) },
@@ -311,8 +332,8 @@ export const ENTITIES: EntityDef[] = [
       { key: 'familyName', label: 'Familienname', origin: 'melody', required: true, help: 'Wird beim Anlegen aus dem eingegebenen Namen gebildet.', input: { kind: 'text' } },
       { key: 'givenName', label: 'Vorname', origin: 'melody', help: 'Vorname oder Vornamen.', input: { kind: 'text' } },
       { key: 'alternateNames', label: 'Namensvarianten', origin: 'melody', help: 'Etwa Orlande de Lassus.', input: { kind: 'strings' } },
-      { key: 'birthDate', label: 'Geburt', origin: 'melody', help: 'Datum wie in der Literatur.', input: dateInput },
-      { key: 'deathDate', label: 'Tod', origin: 'melody', help: 'Datum wie in der Literatur.', input: dateInput },
+      { key: 'birthDate', label: 'Geburt', origin: 'melody', help: 'Datum wie in MeLODy: Text wie in der Literatur, dazu Tag, Jahr oder Spanne.', input: dateInput },
+      { key: 'deathDate', label: 'Tod', origin: 'melody', help: 'Datum wie in MeLODy: Text wie in der Literatur, dazu Tag, Jahr oder Spanne.', input: dateInput },
       { key: 'birthPlace', label: 'Geburtsort', origin: 'melody', help: 'Verweis auf einen Ort.', input: { kind: 'ref', to: 'places', create: true } },
       { key: 'deathPlace', label: 'Sterbeort', origin: 'melody', help: 'Verweis auf einen Ort.', input: { kind: 'ref', to: 'places', create: true } },
       { key: 'occupations', label: 'Tätigkeiten', origin: 'melody', help: 'Etwa Komponistin, Pianistin.', input: { kind: 'strings' } },

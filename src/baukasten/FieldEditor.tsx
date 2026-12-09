@@ -6,9 +6,12 @@ import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import { useMemo, useState } from 'react'
 import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
-import { displayName, expressionLabel, TITLE_LANGUAGES, type Draft, type PlainEntity, type Values } from './generate.ts'
+import { indexDocument, type SearchDocument } from '../search/textSearch.ts'
+import { displayName, expressionLabel, searchEntries, TITLE_LANGUAGES, type Draft, type PlainEntity, type Values } from './generate.ts'
+import { DATE_KEYS, DATING_MODES, datingValues, FREE_MODE, parsePoint, proposedText, readDating, TEXT_KEY, type DateScheme, type Dating, type DatingMode } from './imprint.ts'
 import { isPartUsable, isSubfieldActive, type Config, type EntityKey, type Input, type Part } from './model.ts'
 
 export interface EditorContext {
@@ -98,30 +101,76 @@ function RefsPicker({ input, label, value, onChange, context }: { input: Extract
 
 // Man waehlt ein Werk. Der Verweis geht auf dessen Expression, denn so verlangt es FRBR.
 // Hat ein Werk mehrere, steht jede einzeln zur Wahl; ohne Expression ist es gesperrt.
-function PiecePicker({ label, value, onChange, context }: { label: string; value: string | undefined; onChange: (next: string | undefined) => void; context: EditorContext }) {
-  const options: (RefOption & { disabled?: boolean })[] = context.draft.works.flatMap((work) => {
+interface PieceOption {
+  id: string
+  label: string
+  // Nummern und weitere Titel, kleiner unter dem Titel
+  detail: string
+  document: SearchDocument
+  disabled?: boolean
+}
+
+const titleTexts = (values: Values) => ((values.titles as { text?: Record<string, string> }[] | undefined) ?? []).flatMap((title) => Object.values(title.text ?? {})).filter(Boolean)
+const identifierTexts = (values: Values) => ((values.identifiers as { list?: string; value?: string }[] | undefined) ?? []).map((identifier) => [identifier.list, identifier.value].filter(Boolean).join(' ')).filter(Boolean)
+
+// Alle Fassungen aller Werke als Auswahl, durchsuchbar nach Titeln, Titelvarianten und
+// Nummern wie in der Datenliste.
+function pieceOptions(works: Draft['works']): PieceOption[] {
+  return works.flatMap((work) => {
     const title = displayName('works', work.values) || work.id
+    const numbers = identifierTexts(work.values)
+    const workTitles = titleTexts(work.values)
+    const index = (extra: string[]) => indexDocument([{ text: [title, ...extra].join(' '), weight: 3 }, { text: [...numbers, ...workTitles].join(' '), weight: 2 }, { text: work.id }])
+    const detail = (extra: string[]) => [...numbers, ...[...workTitles, ...extra].filter((text) => text !== title)].join(' · ')
     if (work.expressions.length === 0) {
-      return [{ id: `leer:${work.id}`, label: `${title} (noch keine Fassung)`, disabled: true }]
+      return [{ id: `leer:${work.id}`, label: `${title} (noch keine Fassung)`, detail: detail([]), document: index([]), disabled: true }]
     }
-    return work.expressions.map((expression, index) => ({
-      id: expression.id,
-      label: index === 0 && work.expressions.length === 1 ? title : `${title}: ${expression.label || expressionLabel(`Fassung ${index + 1}`, 0, expression.values)}`,
-    }))
+    return work.expressions.map((expression, position) => {
+      const own = titleTexts(expression.values)
+      return {
+        id: expression.id,
+        label: position === 0 && work.expressions.length === 1 ? title : `${title}: ${expression.label || expressionLabel(`Fassung ${position + 1}`, 0, expression.values)}`,
+        detail: detail(own),
+        document: index(own),
+      }
+    })
   })
-  const selected = value ? (options.find((option) => option.id === value) ?? { id: value, label: value }) : null
+}
+
+function PiecePicker({ label, value, onChange, context }: { label: string; value: string | undefined; onChange: (next: string | undefined) => void; context: EditorContext }) {
+  const works = context.draft.works
+  const options = useMemo(() => pieceOptions(works), [works])
+  const selected = value ? (options.find((option) => option.id === value) ?? { id: value, label: value, detail: '', document: indexDocument([]) }) : null
   return (
     <Autocomplete
       size="small"
       fullWidth
       options={options}
       value={selected}
-      getOptionDisabled={(option) => Boolean((option as { disabled?: boolean }).disabled)}
+      getOptionDisabled={(option) => Boolean(option.disabled)}
       isOptionEqualToValue={(option, other) => option.id === other.id}
       getOptionLabel={(option) => option.label}
-      noOptionsText="Noch kein Werk gespeichert"
+      filterOptions={(all, state) => searchEntries(all, state.inputValue).slice(0, 200)}
+      noOptionsText={options.length === 0 ? 'Noch kein Werk gespeichert' : 'Kein Stück gefunden'}
       onChange={(_, option) => onChange(option?.id)}
-      renderInput={(params) => <TextField {...params} label={label} />}
+      renderOption={({ key, ...props }, option) => (
+        <li key={key} {...props}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="body2">{option.label}</Typography>
+            {option.detail && (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                {option.detail}
+              </Typography>
+            )}
+          </Box>
+        </li>
+      )}
+      slotProps={{
+        // Hoeher und breiter als das Feld, damit lange Titel und viele Treffer Platz haben
+        listbox: { sx: { maxHeight: 'min(60vh, 560px)' } },
+        popper: { placement: 'bottom-start', sx: { minWidth: 'min(560px, 90vw)' } },
+      }}
+      renderInput={(params) => <TextField {...params} label={label} placeholder="Titel oder Nummer" />}
     />
   )
 }
@@ -299,7 +348,11 @@ export function FieldEditor({ part, entity, field, value, onChange, context }: {
       )
     }
     case 'object': {
-      const object = (value as Values) ?? {}
+      // Eine aeltere Datierung als blosser Text gilt als Beschreibung.
+      const object = typeof value === 'string' ? { description: value } : ((value as Values) ?? {})
+      if (input.editor) {
+        return <DatingEditor scheme={input.editor === 'imprint' ? 'publication' : 'melody'} parts={usableParts(input.parts, context, entity, field)} entity={entity} field={field} value={object} onChange={onChange} context={context} />
+      }
       return (
         <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(auto-fit, minmax(160px, 1fr))' } }}>
           {usableParts(input.parts, context, entity, field).map((child) => (
@@ -354,4 +407,87 @@ export function FieldEditor({ part, entity, field, value, onChange, context }: {
         </Typography>
       )
   }
+}
+
+// Datumseingabe wie im MeLODy-Editor, siehe imprint.ts: einzelnes Datum oder Zeitraum, der
+// Text wie in der Literatur und die uebrigen Teile (Sicherheit; bei Erscheinungsangaben Ort
+// und Verlag). Nur bei "Eigene Angabe", fuer Daten, die in keine Form passen, tippt man
+// die gespeicherten Felder selbst.
+function DatingEditor({ scheme, parts, entity, field, value, onChange, context }: { scheme: DateScheme; parts: Part[]; entity: EntityKey; field: Part; value: Values; onChange: (next: unknown) => void; context: EditorContext }) {
+  const keys = DATE_KEYS[scheme]
+  // Die Eingabe merkt sich auch Unfertiges, etwa ein halb getipptes Datum.
+  const [dating, setDating] = useState<Dating>(() => readDating(Object.fromEntries(keys.map((key) => [key, value[key] as string | undefined])), scheme))
+  const [offerFree] = useState(() => dating.mode === 'free')
+  const update = (next: Dating) => {
+    // Der Text folgt den Daten, solange niemand ihn selbst geaendert hat.
+    const followed = dating.text.trim() === '' || dating.text === proposedText(dating) ? { ...next, text: proposedText(next) || next.text } : next
+    setDating(followed)
+    const built = datingValues(followed, scheme)
+    if (built) {
+      onChange({ ...value, ...built })
+    }
+  }
+  const renderPart = (part: Part) => <FieldEditor key={part.key} part={part} entity={entity} field={field} value={value[part.key]} onChange={(next) => onChange({ ...value, [part.key]: next })} context={context} />
+  // Jahr, Monat.Jahr oder Tag.Monat.Jahr
+  const date = (key: 'from' | 'to', label: string, help?: string) => {
+    const invalid = dating[key].trim() !== '' && !parsePoint(dating[key])
+    return (
+      <TextField
+        size="small"
+        fullWidth
+        label={label}
+        placeholder="1560 · 3.1560 · 12.3.1560"
+        value={dating[key]}
+        error={invalid}
+        helperText={invalid ? 'Jahr, Monat.Jahr oder Tag.Monat.Jahr' : help}
+        slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+        onChange={(event) => update({ ...dating, [key]: event.target.value })}
+      />
+    )
+  }
+  const mode = dating.mode
+  const textPart = parts.find((part) => part.key === TEXT_KEY[scheme])
+  // Bei "Eigene Angabe" die Datumsfelder; Beginn und Ende eines MeLODy-Datums nur, wenn
+  // schon etwas darin steht, denn die Eingabe erzeugt sie nie.
+  const freeParts = parts.filter((part) => keys.includes(part.key) && part.key !== TEXT_KEY[scheme] && (scheme === 'publication' || !['startDate', 'endDate'].includes(part.key) || value[part.key]))
+  return (
+    <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(auto-fit, minmax(160px, 1fr))' } }}>
+      <TextField select size="small" fullWidth label="Datum" value={mode} onChange={(event) => update({ ...dating, mode: event.target.value as DatingMode })}>
+        <MenuItem value="">
+          <em>keine Angabe</em>
+        </MenuItem>
+        {[...DATING_MODES, ...(offerFree ? [FREE_MODE] : [])].map((option) => (
+          <MenuItem key={option.value} value={option.value}>
+            {option.label}
+          </MenuItem>
+        ))}
+      </TextField>
+      {mode === 'single' && date('from', 'Datum')}
+      {mode === 'range' && (
+        <>
+          {date('from', 'Von')}
+          {date('to', 'Bis', 'leer lassen, wenn offen')}
+        </>
+      )}
+      {mode !== '' && textPart && (
+        <TextField
+          size="small"
+          fullWidth
+          label="Wie in der Literatur"
+          placeholder="um 1601"
+          value={dating.text}
+          onChange={(event) => {
+            const next = { ...dating, text: event.target.value }
+            setDating(next)
+            const built = mode === 'free' ? { [TEXT_KEY[scheme]]: event.target.value || undefined } : datingValues(next, scheme)
+            if (built) {
+              onChange({ ...value, ...built })
+            }
+          }}
+        />
+      )}
+      {mode === 'free' && freeParts.map(renderPart)}
+      {parts.filter((part) => !keys.includes(part.key)).map(renderPart)}
+    </Box>
+  )
 }

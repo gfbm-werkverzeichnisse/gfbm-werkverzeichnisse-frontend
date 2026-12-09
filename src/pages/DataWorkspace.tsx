@@ -104,8 +104,23 @@ function itemToEdit(config: Config, draft: Draft, sourceId: string): Values | un
 const recordId = (entity: PlainEntity, record: Values, list: Values[]): string =>
   (record['@id'] as string | undefined) || newRecordId(entity, record, list.map((other) => other['@id'] as string))
 
+// Eine Handschrift erscheint nicht, ein Druck hat keine Datierung als Handschrift: Bei
+// bekannter Art faellt das Feld der anderen Art weg. Steht trotzdem etwas darin, bleibt es
+// sichtbar, damit nichts unbemerkt erhalten bleibt.
+const ONLY_FOR: Record<string, 'terms:Print' | 'terms:Manuscript'> = { publication: 'terms:Print', dating: 'terms:Manuscript' }
+
+function fitsSourceKind(entity: EntityKey, field: string, values: Values): boolean {
+  const kind = ONLY_FOR[field]
+  const kinds = (values.classifications as string[] | undefined) ?? []
+  if (entity !== 'manifestations' || !kind || kinds.length === 0 || kinds.includes(kind)) {
+    return true
+  }
+  const value = values[field]
+  return value !== undefined && value !== '' && !(typeof value === 'object' && Object.values(value as object).every((part) => part === undefined || part === ''))
+}
+
 function FieldStack({ entity, values, config, onChange, context, omit = [] }: { entity: EntityDef; values: Values; config: Config; onChange: (next: Values) => void; context: EditorContext; omit?: string[] }) {
-  const fields = entity.fields.filter((field) => isFieldActive(config, entity.key, field) && field.input.kind !== 'auto' && !omit.includes(field.key))
+  const fields = entity.fields.filter((field) => isFieldActive(config, entity.key, field) && field.input.kind !== 'auto' && !omit.includes(field.key) && fitsSourceKind(entity.key, field.key, values))
   return (
     <Stack spacing={2}>
       {fields.map((field) => {
@@ -455,7 +470,8 @@ export function DataWorkspace({ config, draft, onDraft, onSample, showFiles, tar
         )}
 
         {editing ? (
-          <Paper variant="outlined" sx={{ p: 2 }}>
+          // Je Datensatz ein frisches Formular, damit nichts Unfertiges hinueberwandert.
+          <Paper key={String(editing.entity === 'works' ? editing.work.id : editing.record['@id'])} variant="outlined" sx={{ p: 2 }}>
             <Typography variant="h6" component="h3" sx={{ mb: 2 }}>
               {editing.isNew ? `${current.label} anlegen` : `${current.label} bearbeiten`}
             </Typography>

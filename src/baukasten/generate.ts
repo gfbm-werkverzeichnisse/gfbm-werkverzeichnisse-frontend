@@ -19,6 +19,7 @@ import {
   type Part,
 } from './model.ts'
 import type { RemoteState } from './github.ts'
+import { melodyDateProblem } from './imprint.ts'
 
 export type Values = Record<string, unknown>
 
@@ -253,6 +254,10 @@ function clean(config: Config, input: Input, value: unknown, entity?: EntityKey,
       return rows.length > 0 ? rows : undefined
     }
     case 'object':
+      // Eine aeltere Datierung als blosser Text bleibt, wie sie ist.
+      if (typeof value === 'string') {
+        return value.trim() || undefined
+      }
       return cleanParts(config, input.parts, value as Values, entity, field)
     case 'rows': {
       const rows = (value as Values[])
@@ -834,6 +839,12 @@ export function runChecks(config: Config, draft: Draft): Check[] {
         const value = record[field.key]
         if (value === undefined) {
           continue
+        }
+        if (field.input.kind === 'object' && field.input.editor === 'date' && typeof value === 'object') {
+          const problem = melodyDateProblem(value as Record<string, string | undefined>)
+          if (problem) {
+            checks.push({ level: 'error', text: `${id}, ${field.label}: ${problem}` })
+          }
         }
         if (field.origin === 'wv') {
           const name = `${entity.plural}: ${field.label}`

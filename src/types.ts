@@ -33,9 +33,15 @@ export interface Citation {
   note?: string
 }
 
+// Ein Datum wie in MeLODy: Text plus Tag, Jahr oder Spanne
 export interface RawDate {
-  date?: string
   description?: string
+  date?: string
+  year?: string
+  notBefore?: string
+  notAfter?: string
+  startDate?: string
+  endDate?: string
   certainty?: string
 }
 
@@ -106,7 +112,8 @@ export interface RawManifestation {
   contents?: RawContent[]
   sourceType?: string
   partbooks?: string
-  dating?: string
+  // Text allein ist die aeltere Form
+  dating?: RawDate | string
   literature?: string[]
   sameAs?: string[]
   notes?: RawNote[]

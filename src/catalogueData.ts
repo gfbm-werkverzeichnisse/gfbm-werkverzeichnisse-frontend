@@ -27,6 +27,7 @@ import type {
   RawNote,
   RawPerson,
   RawPlace,
+  RawDate,
   RawPublication,
   RawTitle,
   RawWork,
@@ -134,12 +135,36 @@ function formatKey(key: RawExpression['key']): string {
   )
 }
 
+const METER_SYMBOLS: Record<string, string> = { common: 'C', cut: '¢' }
+
+// Ein MeLODy-Datum als Text: die Angabe wie in der Literatur, sonst das maschinenlesbare.
+function dateText(date: RawDate | string | undefined): string {
+  if (typeof date === 'string' || !date) {
+    return date ?? ''
+  }
+  if (date.description) {
+    return date.description
+  }
+  const low = date.notBefore ?? date.startDate
+  const high = date.notAfter ?? date.endDate
+  return date.date ?? date.year ?? [low, high].filter(Boolean).join(' – ')
+}
+
+// Zeitraum eines MeLODy-Datums in Jahren. Fehlt eine Grenze, gilt die andere.
+function periodOfDate(date: RawDate): Source['period'] {
+  const yearOf = (text: string | undefined) => (text ? Number(text.slice(0, 4)) : null)
+  const exact = yearOf(date.date ?? date.year)
+  const from = exact ?? yearOf(date.notBefore ?? date.startDate)
+  const to = exact ?? yearOf(date.notAfter ?? date.endDate)
+  return from === null && to === null ? null : { from: from ?? to!, to: to ?? from! }
+}
+
 function formatMeter(meter: RawExpression['meter']): string {
   if (!meter) {
     return ''
   }
   if (meter.description || meter.meterSymbol) {
-    return meter.description ?? meter.meterSymbol ?? ''
+    return meter.description ?? METER_SYMBOLS[meter.meterSymbol ?? ''] ?? meter.meterSymbol ?? ''
   }
   return meter.meterCount !== undefined ? `${meter.meterCount}/${meter.meterUnit ?? ''}` : ''
 }
@@ -177,7 +202,7 @@ const expressions = new Map<string, Expression>(
         duration: raw.duration ?? '',
         incipitText: textOf(raw.incipit?.incipitText),
         incipitCode: raw.incipit?.pae ?? '',
-        dateCreated: raw.dateCreated?.description ?? raw.dateCreated?.date ?? '',
+        dateCreated: dateText(raw.dateCreated),
         placeCreated: placeName(raw.placeCreated) ?? '',
         notes: raw.notes ?? [],
       },
@@ -240,6 +265,13 @@ function publicationYear(publication: RawPublication | undefined): number | null
   return year ? Number(year) : null
 }
 
+// Zeitraum eines Drucks aus Von und Bis. Fehlt eines, etwa bei "vor 1585", gilt das andere.
+function periodOfPublication(publication: RawPublication | undefined): Source['period'] {
+  const from = publication?.startDate ? Number(publication.startDate.slice(0, 4)) : null
+  const to = publication?.endDate ? Number(publication.endDate.slice(0, 4)) : null
+  return from === null && to === null ? null : { from: from ?? to!, to: to ?? from! }
+}
+
 function publicationLabel(publication: RawPublication | undefined): string {
   return publication?.label ?? (publicationYear(publication)?.toString() ?? '')
 }
@@ -294,8 +326,8 @@ export const sources: Source[] = rawManifestations
       title,
       titlePage: raw.titlePages?.[0] ? noteText(raw.titlePages[0]) : null,
       year,
-      period: year !== null ? { from: year, to: year } : periodOfDating(raw.dating),
-      dateLabel: raw.dating ?? publicationLabel(raw.publication),
+      period: periodOfPublication(raw.publication) ?? (typeof raw.dating === 'object' ? periodOfDate(raw.dating) : null) ?? periodOfDating(dateText(raw.dating) || undefined),
+      dateLabel: raw.dating ? dateText(raw.dating) : publicationLabel(raw.publication),
       place: placeName(raw.publication?.place),
       publisher: raw.publication?.publisherName ?? null,
       description: description ? noteText(description) : null,
