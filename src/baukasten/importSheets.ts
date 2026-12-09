@@ -13,6 +13,8 @@ import {
   isManuscript,
   ISO_DATE,
   itemsOfSource,
+  LINK,
+  normalizeLink,
   missingRequired,
   newRecordId,
   recordFromName,
@@ -23,6 +25,7 @@ import {
   type Values,
   type WorkDraft,
 } from './generate.ts'
+import { DATE_KEYS, datingValues, proposedText, TEXT_KEY, type DateScheme, type Dating } from './imprint.ts'
 import { ENTITIES, entityOf, isEntityActive, isFieldActive, isPartUsable, isSubfieldActive, type Config, type EntityKey, type FieldDef, type Input, type Part } from './model.ts'
 
 export type Cell = string | number | Date | null
@@ -43,6 +46,8 @@ type Slot =
   // Ein Teil eines Felds mit Zeilen, etwa die Person unter den Beteiligten
   | { kind: 'row'; field: FieldDef; part: Part }
   | { kind: 'title'; field: FieldDef; role: 'main' | 'language' | 'more' }
+  // Ein Datum wie im Formular: Datum, bei einem Zeitraum Bis, und der Text
+  | { kind: 'dating'; field: FieldDef; role: 'date' | 'to' | 'text' }
 
 export interface Column {
   header: string
@@ -77,7 +82,7 @@ function hintOf(input: Input, multi: Multi): string {
       break
     case 'link':
     case 'links':
-      hints.push('Vollständiger Link mit https://.')
+      hints.push('Link, etwa https://www.rism.info oder www.rism.info.')
       break
     case 'number':
       hints.push('Ganze Zahl ab 1.')
@@ -145,6 +150,16 @@ function columnsOf(config: Config, key: EntityKey, scope: Column['scope'], prefi
       if (input.max === undefined || input.max > 1) {
         const more = input.typed ? `${prefix}Titelvarianten` : `${name}: weitere`
         columns.push(column(more, 'Weitere Titel in derselben Sprache.', text, 'row', false, scope, { kind: 'title', field, role: 'more' }))
+      }
+    } else if (input.kind === 'object' && input.editor) {
+      // Ein Datum wie im Formular statt der gespeicherten Einzelfelder (Tag, Jahr, Nicht vor ...)
+      const text: Input = { kind: 'text' }
+      columns.push(column(`${name}: Datum`, `${field.help} Ein einzelnes Datum oder der Beginn eines Zeitraums: 1560, 3.1560 oder 12.3.1560.`, text, 'none', false, scope, { kind: 'dating', field, role: 'date' }))
+      columns.push(column(`${name}: Bis`, 'Nur bei einem Zeitraum sein Ende, wie Datum. „offen“, wenn nur der Beginn bekannt ist.', text, 'none', false, scope, { kind: 'dating', field, role: 'to' }))
+      columns.push(column(`${name}: Wie in der Literatur`, 'Die Angabe als Text, etwa „um 1601“ oder „vor 1585“. Leer lassen, dann wird sie aus dem Datum gebildet.', text, 'none', false, scope, { kind: 'dating', field, role: 'text' }))
+      const keys = DATE_KEYS[input.editor === 'imprint' ? 'publication' : 'melody']
+      for (const part of input.parts.filter((candidate) => !keys.includes(candidate.key) && isPartUsable(config, candidate) && isSubfieldActive(config, key, field, candidate))) {
+        columns.push(column(`${name}: ${part.label}`, [field.help, part.help].filter(Boolean).join(' '), part.input, 'none', false, scope, { kind: 'value', field, part }))
       }
     } else if (input.kind === 'object' || input.kind === 'rows') {
       const parts = input.parts.filter((part) => isPartUsable(config, part) && isSubfieldActive(config, key, field, part))
@@ -216,10 +231,14 @@ interface Pending {
   values: Values
   expression: Values
   titles: Map<string, TitleState>
+  // Datumsspalten je Feld, erst nach der Zeile ausgewertet
+  datings: Map<string, { field: FieldDef; scope: Column['scope']; date: string; to: string; text: string; where: Issue }>
   id: string
   // Eine Fassung bekommt ihre ID mit dem Werk.
   work?: WorkDraft
   skipped: boolean
+  // Die ID des vorhandenen Datensatzes, wenn es ihn schon gibt
+  existing?: string
 }
 
 interface PendingRef {
@@ -255,6 +274,13 @@ const splitList = (text: string): string[] =>
 
 const GERMAN_DATE = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/
 
+// Ein Datum aus einer Zelle in der Form der Eingabe (1560, 3.1560, 12.3.1560). Eine
+// Datumszelle aus Excel kommt als JJJJ-MM-TT.
+function pointInput(text: string): string {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim())
+  return iso ? `${Number(iso[3])}.${Number(iso[2])}.${iso[1]}` : text.trim()
+}
+
 // Ein Wert, wie ihn das Formular haette. Verweise loest erst resolve() auf.
 function parseValue(input: Input, cell: Cell): { value?: unknown; error?: string } {
   const text = textOf(cell)
@@ -273,12 +299,16 @@ function parseValue(input: Input, cell: Cell): { value?: unknown; error?: string
       }
       return { error: `„${text}“ ist kein Datum der Form JJJJ-MM-TT.` }
     }
-    case 'link':
-      return /^https?:\/\/\S+$/.test(text) ? { value: text } : { error: `„${text}“ ist kein vollständiger Link.` }
+    // www.… oder eine blosse Domain bekommen https://, Leerzeichen und Aehnliches wird kodiert.
+    case 'link': {
+      const link = normalizeLink(text)
+      return LINK.test(link) ? { value: link } : { error: `„${text}“ ist kein Link (etwa https://example.org/…).` }
+    }
     case 'links': {
-      const links = splitList(text)
-      const wrong = links.find((link) => !/^https?:\/\/\S+$/.test(link))
-      return wrong ? { error: `„${wrong}“ ist kein vollständiger Link.` } : { value: links }
+      // Mehrere Links mit Semikolon oder je in einer eigenen Zeile der Zelle
+      const links = text.split(/[;\n]+/).map((entry) => entry.trim()).filter(Boolean).map(normalizeLink)
+      const wrong = links.find((link) => !LINK.test(link))
+      return wrong ? { error: `„${wrong}“ ist kein Link (etwa https://example.org/…).` } : { value: links }
     }
     case 'select': {
       const option = input.options.find((candidate) => normalize(candidate.label) === normalize(text) || candidate.value === text)
@@ -332,29 +362,61 @@ function keysOf(entity: EntityKey, id: string, values: Values): string[] {
   return [...new Set(keys.filter((key): key is string => typeof key === 'string' && key.trim() !== '').map(normalize))]
 }
 
-// Was als schon vorhanden gilt: bei Werken die Verzeichnisnummer, bei Quellen die Sigle,
-// sonst der Name. Titel allein sind zu oft gleich.
-function duplicateKey(entity: EntityKey, values: Values): string | null {
+// Woran ein Datensatz als schon vorhanden gilt: bei Werken und Quellen jede ihrer Nummern
+// (Verzeichnisnummer, Sigle, RISM ...), bei Exemplaren keines, sonst der Name. Titel allein
+// sind zu oft gleich. Ohne Schluessel entscheidet der Vergleich aller Angaben (contentKeys).
+function duplicateKeys(entity: EntityKey, values: Values): string[] {
   const identifiers = ((values.identifiers as { list?: string; value?: string }[] | undefined) ?? []).filter((identifier) => identifier.value?.trim())
   switch (entity) {
-    case 'works': {
-      const identifier = identifiers[0]
-      return identifier ? normalize(`${identifier.list ?? ''} ${identifier.value}`) : null
-    }
-    case 'manifestations': {
-      const siglum = identifiers.find((identifier) => identifier.list === 'Sigle')
-      return siglum ? normalize(siglum.value!) : null
-    }
+    case 'works':
+    case 'manifestations':
+      return identifiers.map((identifier) => normalize(`${identifier.list ?? ''} ${identifier.value}`))
     case 'items':
-      return null
+      return []
     default: {
       const name = displayName(entity, values)
-      return name ? normalize(name) : null
+      return name ? [normalize(name)] : []
     }
   }
 }
 
-const DUPLICATE_WHAT: Partial<Record<EntityKey, string>> = { works: 'Verzeichnisnummer', manifestations: 'Sigle' }
+const DUPLICATE_WHAT: Partial<Record<EntityKey, string>> = { works: 'Nummer', manifestations: 'Nummer oder Sigle' }
+
+// Ein Wert in vergleichbarer Form: ohne Leeres, Schluessel sortiert, Zahlen als Text. Die
+// Titelart (type) setzt das Verzeichnis selbst und zaehlt nicht.
+function comparable(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return normalize(value) || undefined
+  }
+  if (typeof value === 'number') {
+    return String(value)
+  }
+  if (Array.isArray(value)) {
+    const list = value.map(comparable).filter((entry) => entry !== undefined)
+    return list.length > 0 ? list : undefined
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Values)
+      .filter(([key]) => key !== 'type' && key !== '@id')
+      .map(([key, entry]) => [key, comparable(entry)] as const)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b))
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined
+  }
+  return undefined
+}
+
+// Je Feld der vergleichbare Wert als Text
+function contentKeys(values: Values): Map<string, string> {
+  const keys = new Map<string, string>()
+  for (const [field, value] of Object.entries(values)) {
+    const canonical = comparable(value)
+    if (field !== '@id' && canonical !== undefined) {
+      keys.set(field, JSON.stringify(canonical))
+    }
+  }
+  return keys
+}
 
 export function importSheets(config: Config, draft: Draft, sheets: SheetInput[]): ImportResult {
   const errors: Issue[] = []
@@ -403,7 +465,7 @@ export function importSheets(config: Config, draft: Draft, sheets: SheetInput[])
       }
       // Ohne einfachen Wert setzt die Zeile nur Eintraege des Datensatzes darueber fort.
       if (!current || filled.some((entry) => entry.column.multi === 'none')) {
-        current = { entity: definition.entity, sheet: sheet.name, row: row.number, values: {}, expression: {}, titles: new Map(), id: '', skipped: false }
+        current = { entity: definition.entity, sheet: sheet.name, row: row.number, values: {}, expression: {}, titles: new Map(), datings: new Map(), id: '', skipped: false }
         pendings.push(current)
       }
       const owner: Pending = current
@@ -415,6 +477,14 @@ export function importSheets(config: Config, draft: Draft, sheets: SheetInput[])
         const target = column.scope === 'expression' ? owner.expression : owner.values
         const slot = column.slot
         const text = textOf(cell)
+
+        if (slot.kind === 'dating') {
+          const key = `${column.scope}.${slot.field.key}`
+          const state = owner.datings.get(key) ?? { field: slot.field, scope: column.scope, date: '', to: '', text: '', where: { ...where, column: undefined } }
+          owner.datings.set(key, state)
+          state[slot.role === 'date' ? 'date' : slot.role] = text
+          continue
+        }
 
         if (slot.kind === 'title') {
           const key = `${column.scope}.${slot.field.key}`
@@ -499,6 +569,35 @@ export function importSheets(config: Config, draft: Draft, sheets: SheetInput[])
     }
   }
 
+  // Datumsspalten wie im Formular: Datum allein ist ein einzelnes Datum, mit Bis ein Zeitraum
+  for (const pending of pendings) {
+    for (const state of pending.datings.values()) {
+      const input = state.field.input as Extract<Input, { kind: 'object' }>
+      const scheme: DateScheme = input.editor === 'imprint' ? 'publication' : 'melody'
+      const target = state.scope === 'expression' ? pending.expression : pending.values
+      const where = { ...state.where, column: `${(state.scope === 'expression' ? EXPRESSION_PREFIX : '') + state.field.label}: Datum` }
+      let values: Record<string, string | undefined> | undefined
+      if (!state.date && !state.to) {
+        if (scheme === 'melody') {
+          errors.push({ ...where, text: 'Es fehlt das Datum: MeLODy verlangt neben dem Text ein Jahr, einen Tag oder einen Zeitraum.' })
+          continue
+        }
+        values = { [TEXT_KEY[scheme]]: state.text }
+      } else {
+        const open = normalize(state.to) === 'offen'
+        const dating: Dating = { mode: state.to ? 'range' : 'single', from: pointInput(state.date), to: open ? '' : pointInput(state.to), text: '' }
+        dating.text = state.text || proposedText(dating)
+        values = datingValues(dating, scheme)
+        if (!values) {
+          errors.push({ ...where, text: `„${[state.date, state.to].filter(Boolean).join(' bis ')}“ ist kein gültiges Datum (1560, 3.1560 oder 12.3.1560; Bis nicht vor dem Datum).` })
+          continue
+        }
+      }
+      const container = (target[state.field.key] as Values | undefined) ?? {}
+      target[state.field.key] = { ...container, ...Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) }
+    }
+  }
+
   // Titel aus Haupttitel, Sprache und Varianten
   for (const pending of pendings) {
     for (const [key, state] of pending.titles) {
@@ -512,33 +611,132 @@ export function importSheets(config: Config, draft: Draft, sheets: SheetInput[])
   }
 
   // Schon Vorhandenes wird uebersprungen, Doppeltes in der Datei ist ein Fehler.
-  const existingKeys = new Map<EntityKey, Set<string>>()
+  const recordsOf = (entity: EntityKey): { id: string; values: Values; expression?: Values }[] =>
+    entity === 'works'
+      ? draft.works.map((work) => ({ id: work.id, values: work.values, expression: work.expressions[0]?.values }))
+      : entity === 'expressions'
+        ? []
+        : draft.records[entity as PlainEntity].map((record) => ({ id: record['@id'] as string, values: record }))
+  const existingKeys = new Map<EntityKey, Map<string, string>>()
   for (const entity of ENTITIES) {
-    const values = entity.key === 'works' ? draft.works.map((work) => work.values) : entity.key === 'expressions' ? [] : draft.records[entity.key as PlainEntity]
-    existingKeys.set(entity.key, new Set(values.map((record) => duplicateKey(entity.key, record)).filter((key): key is string => key !== null)))
+    const map = new Map<string, string>()
+    for (const record of recordsOf(entity.key)) {
+      for (const key of duplicateKeys(entity.key, record.values)) {
+        map.set(key, record.id)
+      }
+    }
+    existingKeys.set(entity.key, map)
   }
   const seen = new Map<string, Pending>()
   const skipped = new Map<EntityKey, number>()
+  const skip = (pending: Pending, id: string) => {
+    pending.skipped = true
+    pending.existing = id
+    skipped.set(pending.entity, (skipped.get(pending.entity) ?? 0) + 1)
+  }
   for (const pending of pendings) {
-    const key = duplicateKey(pending.entity, pending.values)
-    if (key === null) {
+    const keys = duplicateKeys(pending.entity, pending.values)
+    const existing = keys.map((key) => existingKeys.get(pending.entity)!.get(key)).find(Boolean)
+    if (existing) {
+      skip(pending, existing)
       continue
     }
-    if (existingKeys.get(pending.entity)!.has(key)) {
-      pending.skipped = true
-      skipped.set(pending.entity, (skipped.get(pending.entity) ?? 0) + 1)
-      continue
-    }
-    const earlier = seen.get(`${pending.entity} ${key}`)
-    if (earlier) {
-      errors.push({ sheet: pending.sheet, row: pending.row, text: `Steht doppelt in der Datei, auch in Zeile ${earlier.row}${DUPLICATE_WHAT[pending.entity] ? ` (gleiche ${DUPLICATE_WHAT[pending.entity]})` : ''}.` })
-    } else {
+    for (const key of keys) {
+      const earlier = seen.get(`${pending.entity} ${key}`)
+      if (earlier && earlier !== pending) {
+        errors.push({ sheet: pending.sheet, row: pending.row, text: `Steht doppelt in der Datei, auch in Zeile ${earlier.row}${DUPLICATE_WHAT[pending.entity] ? ` (gleiche ${DUPLICATE_WHAT[pending.entity]})` : ''}.` })
+        break
+      }
       seen.set(`${pending.entity} ${key}`, pending)
     }
   }
+
+  // Ohne Schluessel (Werk ohne Nummer, Quelle ohne Nummer, Exemplar): schon vorhanden, wenn
+  // jede Angabe aus der Datei genau so im Verzeichnis steht, Verweise aufgeloest. So wird
+  // dieselbe Datei nicht doppelt eingelesen. Ein Verweis auf etwas, das erst entsteht,
+  // macht den Datensatz neu.
+  {
+    const existingIndex = new Map<EntityKey, Map<string, Set<string>>>()
+    const indexOf = (entity: EntityKey) => existingIndex.get(entity) ?? existingIndex.set(entity, new Map()).get(entity)!
+    for (const entity of ENTITIES) {
+      for (const record of recordsOf(entity.key)) {
+        for (const key of keysOf(entity.key, record.id, record.values)) {
+          indexOf(entity.key).set(key, (indexOf(entity.key).get(key) ?? new Set()).add(record.id))
+        }
+      }
+    }
+    const expressionIds = new Set(draft.works.flatMap((work) => work.expressions.map((expression) => expression.id)))
+    const onlyExpression = new Map(draft.works.map((work) => [work.id, work.expressions.length === 1 ? work.expressions[0].id : undefined]))
+    // Was ein schon erkannter Datensatz aus der Datei im Verzeichnis ist
+    const known = (entity: EntityKey, text: string): string | undefined =>
+      pendings.find((candidate) => candidate.skipped && candidate.entity === entity && keysOf(entity, '', candidate.values).includes(normalize(text)))?.existing
+    const resolveExisting = (ref: PendingRef): string | undefined => {
+      if (ref.piece) {
+        const direct = [ref.text, `expressions:${ref.text}`].find((candidate) => expressionIds.has(candidate))
+        if (direct) {
+          return direct
+        }
+      }
+      const matches = [...(indexOf(ref.to).get(normalize(ref.text)) ?? [])]
+      const target = matches.length === 1 ? matches[0] : matches.length === 0 ? known(ref.to, ref.text) : undefined
+      return ref.piece ? (target ? onlyExpression.get(target) : undefined) : target
+    }
+    const refsOf = new Map<Pending, PendingRef[]>()
+    for (const ref of refs) {
+      refsOf.set(ref.owner, [...(refsOf.get(ref.owner) ?? []), ref])
+    }
+    // Vergleichbare Felder der vorhandenen Datensaetze, je Datentyp einmal
+    const fieldIndex = new Map<EntityKey, Map<string, Map<string, Set<string>>>>()
+    const fieldsOf = (entity: EntityKey) => {
+      let map = fieldIndex.get(entity)
+      if (!map) {
+        map = new Map()
+        for (const record of recordsOf(entity)) {
+          const all = contentKeys(record.values)
+          for (const [field, key] of contentKeys(record.expression ?? {})) {
+            all.set(`Fassung.${field}`, key)
+          }
+          for (const [field, key] of all) {
+            const byValue = map.get(field) ?? new Map<string, Set<string>>()
+            map.set(field, byValue)
+            byValue.set(key, (byValue.get(key) ?? new Set()).add(record.id))
+          }
+        }
+        fieldIndex.set(entity, map)
+      }
+      return map
+    }
+    // Abhaengige zuletzt, damit etwa ein Exemplar seine schon erkannte Quelle findet
+    const order: EntityKey[] = ['persons', 'institutions', 'places', 'instrumentations', 'bibliography', 'works', 'manifestations', 'items']
+    for (const entity of order) {
+      for (const pending of pendings.filter((candidate) => candidate.entity === entity && !candidate.skipped && duplicateKeys(entity, candidate.values).length === 0)) {
+        const own = refsOf.get(pending) ?? []
+        const resolved = own.map(resolveExisting)
+        if (resolved.some((id) => id === undefined)) {
+          continue
+        }
+        // Verweise kurz auf die vorhandenen IDs setzen, vergleichen, zuruecksetzen
+        own.forEach((ref, position) => ref.set(resolved[position]!))
+        const wanted = contentKeys(pending.values)
+        for (const [field, key] of contentKeys(pending.expression)) {
+          wanted.set(`Fassung.${field}`, key)
+        }
+        own.forEach((ref) => ref.set(ref.text))
+        if (wanted.size === 0) {
+          continue
+        }
+        // Die vorhandenen Datensaetze, die in jedem Feld uebereinstimmen
+        const lists = [...wanted].map(([field, key]) => fieldsOf(entity).get(field)?.get(key) ?? new Set<string>())
+        const candidates = [...lists[0]].filter((id) => lists.every((ids) => ids.has(id)))
+        // Auch wenn es ihn, etwa aus einem frueheren doppelten Import, mehrfach gibt
+        if (candidates.length > 0) {
+          skip(pending, candidates[0])
+        }
+      }
+    }
+  }
   for (const [entity, count] of skipped) {
-    const what = DUPLICATE_WHAT[entity] ? `gleiche ${DUPLICATE_WHAT[entity]}` : 'gleicher Name'
-    notes.push(`${entityOf(entity).plural}: ${count} gibt es schon (${what}). Sie werden übersprungen, nicht verändert.`)
+    notes.push(`${entityOf(entity).plural}: ${count} gibt es schon (gleiche ${DUPLICATE_WHAT[entity] ?? 'Angaben'}, oder ohne Nummer mit genau denselben Angaben). Sie werden übersprungen, nicht verändert.`)
   }
   const active = pendings.filter((pending) => !pending.skipped)
 

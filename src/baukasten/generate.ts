@@ -765,7 +765,20 @@ export interface Check {
 }
 
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
-const LINK = /^https?:\/\/[^\s/<>"{}|\\^`[\]]+\/[^\s<>"{}|\\^`[\]]+$/
+// Ein Link: http(s), eine Domain, danach beliebig Pfad, Abfrage oder Anker. Ausgeschlossen
+// ist nur, was in RDF kein gueltiger IRI waere (Leerzeichen und <>"{}|\^`); normalizeLink
+// kodiert das vorher.
+export const LINK = /^https?:\/\/[^\s/?#<>"{}|\\^`]+(?:[/?#][^\s<>"{}|\\^`]*)?$/
+
+// Macht aus einer Eingabe einen Link, wo es eindeutig ist: Leerraum und spitze Klammern
+// weg, https:// vor www. oder einer blossen Domain, unzulaessige Zeichen kodiert.
+export function normalizeLink(text: string): string {
+  let link = text.trim().replace(/^<(.*)>$/, '$1').trim()
+  if (/^www\./i.test(link) || (!/^[a-z][a-z0-9+.-]*:/i.test(link) && /^[a-z0-9-]+(\.[a-z0-9-]+)+(?:[/?#]|$)/i.test(link))) {
+    link = `https://${link}`
+  }
+  return link.replace(/[\s"<>\\^`{|}]/g, (character) => encodeURIComponent(character))
+}
 const REFERENCE = /^(works|expressions|manifestations|items|persons|institutions|places|instrumentations|bibliography):[A-Za-z0-9-]+$/
 
 function collectValues(input: Input, value: unknown, visit: (input: Input, value: string) => void): void {

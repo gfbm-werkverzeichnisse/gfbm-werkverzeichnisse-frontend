@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildCollections, configForDraft, DATA_FILES, draftFromFiles, runChecks, type Values } from '../src/baukasten/generate.ts'
+import { buildCollections, buildFiles, configForDraft, DATA_FILES, draftFromFiles, runChecks, type Values } from '../src/baukasten/generate.ts'
 import { configFromPreset } from '../src/baukasten/model.ts'
 import { readWorkbook, templateFile } from '../src/baukasten/excel.ts'
 import { importSheets, templateSheets } from '../src/baukasten/importSheets.ts'
@@ -97,6 +97,87 @@ check(find('expressions', 'expressions:9002')?.partOfExpression === 'expressions
 const contents = (source?.contents as Values[] | undefined) ?? []
 check(contents.length === 3 && contents[0].embodies === 'expressions:9001' && contents[1].embodies === 'expressions:9002' && contents[2].titleInSource === 'Unbekanntes Stück', `Stücke: ${JSON.stringify(contents)}`)
 check(collections.items.some((item) => item.exemplifies === source?.['@id']), 'Handschrift ohne Exemplar')
+
+// Dieselbe Datei noch einmal: Nichts kommt doppelt, auch nach Speichern und neu Oeffnen
+const saved = draftFromFiles(buildFiles(config, result.draft), 'gespeichert')
+for (const [name, base] of [['gleich danach', result.draft], ['nach dem Speichern', saved]] as const) {
+  const again = importSheets(config, base, await readWorkbook(new File([filled], 'ausgefuellt.xlsx')))
+  check(again.errors.length === 0 && again.total === 0, `Zweiter Import ${name} legt an: ${JSON.stringify(again.added.map((group) => [group.entity, group.names]))} ${JSON.stringify(again.errors)}`)
+}
+
+// Ohne Nummer, Sigle oder Namen (Werk ohne Nummer, Quelle nur mit RISM-Nummer, Exemplar):
+// beim zweiten Mal erkannt, wenn alle Angaben gleich sind; mit einer Aenderung neu.
+{
+  const plain: Parameters<typeof importSheets>[2] = [
+    { name: 'Werke', rows: [{ number: 1, cells: ['Titel', 'Titel: Sprache', 'Gattung'] }, { number: 2, cells: ['Ohne Nummer', 'la', 'Motette'] }] },
+    {
+      name: 'Quellen',
+      rows: [
+        { number: 1, cells: ['Titel', 'Art', 'Sigle und Katalognummern: Verzeichnis', 'Sigle und Katalognummern: Nummer', 'Externe Links'] },
+        { number: 2, cells: ['Quelle mit RISM', 'Druck', 'RISM', 'L 123', 'www.rism.info'] },
+        { number: 3, cells: ['Quelle ganz ohne Nummer', 'Handschrift', null, null, 'https://example.org/a b'] },
+      ],
+    },
+    { name: 'Exemplare', rows: [{ number: 1, cells: ['Exemplar von', 'Signatur'] }, { number: 2, cells: ['RISM L 123', 'Mus. 1'] }] },
+  ]
+  const once = importSheets(config, draft, plain)
+  check(once.errors.length === 0, `Import ohne Nummern: ${JSON.stringify(once.errors)}`)
+  const { collections: imported } = buildCollections(config, once.draft)
+  check(
+    imported.manifestations.some((record) => (record.sameAs as string[] | undefined)?.[0] === 'https://www.rism.info') && imported.manifestations.some((record) => (record.sameAs as string[] | undefined)?.[0] === 'https://example.org/a%20b'),
+    `Links nicht ergänzt: ${JSON.stringify(imported.manifestations.map((record) => record.sameAs))}`,
+  )
+  const twice = importSheets(config, once.draft, plain)
+  check(twice.errors.length === 0 && twice.total === 0, `Ohne Nummern doppelt: ${JSON.stringify(twice.added.map((group) => [group.entity, group.names]))}`)
+  const twiceSaved = importSheets(config, draftFromFiles(buildFiles(config, once.draft), 'gespeichert'), plain)
+  check(twiceSaved.total === 0, `Ohne Nummern nach dem Speichern doppelt: ${JSON.stringify(twiceSaved.added.map((group) => [group.entity, group.names]))}`)
+  const changed = structuredClone(plain)
+  changed[0].rows[1].cells[2] = 'Chanson'
+  const third = importSheets(config, once.draft, changed)
+  check(third.added.find((group) => group.entity === 'works')?.count === 1, 'Ein geändertes Werk ohne Nummer wird nicht neu angelegt')
+  const wrongLink = importSheets(config, draft, [{ name: 'Personen', rows: [{ number: 1, cells: ['Familienname', 'Externe Links'] }, { number: 2, cells: ['X', 'kein link'] }] }])
+  check(wrongLink.errors.some((issue) => issue.text.includes('kein Link')), 'Ein Text ohne Domain gilt als Link')
+}
+
+// Datumsspalten wie im Formular: Datum, Bis, Wie in der Literatur
+{
+  const dated = importSheets(config, draft, [
+    {
+      name: 'Werke',
+      rows: [
+        { number: 1, cells: ['Titel', 'Verzeichnisnummer: Nummer', 'Fassung: Entstehungszeit: Datum', 'Fassung: Entstehungszeit: Bis', 'Fassung: Entstehungszeit: Wie in der Literatur', 'Fassung: Entstehungszeit: Sicherheit'] },
+        { number: 2, cells: ['Jahr', '9201', 1601, null, 'um 1601', 'mittel'] },
+        { number: 3, cells: ['Zeitraum', '9202', '3.1560', '12.6.1561', null, null] },
+        { number: 4, cells: ['Offen', '9203', '1571', 'offen', 'nach 1570', null] },
+        { number: 5, cells: ['Excel-Datum', '9204', new Date(Date.UTC(1560, 2, 12)), null, null, null] },
+        { number: 6, cells: ['Falsch', '9205', '31.2.1560', null, null, null] },
+        { number: 7, cells: ['Nur Text', '9206', null, null, 'Ende 16. Jh.', null] },
+      ],
+    },
+    {
+      name: 'Quellen',
+      rows: [
+        { number: 1, cells: ['Titel', 'Art', 'Erscheinungsangaben: Datum', 'Erscheinungsangaben: Bis', 'Erscheinungsangaben: Wie in der Literatur', 'Erscheinungsangaben: Verlag', 'Datierung der Handschrift: Datum'] },
+        { number: 2, cells: ['Druck datiert', 'Druck', '1560', null, null, 'Phalèse', null] },
+        { number: 3, cells: ['Druck nur Text', 'Druck', null, null, 's. l. 1560', null, null] },
+        { number: 4, cells: ['Handschrift datiert', 'Handschrift', null, null, null, null, '1585'] },
+      ],
+    },
+  ])
+  const errorRows = dated.errors.map((issue) => issue.row)
+  check(errorRows.includes(6) && errorRows.includes(7) && dated.errors.length === 2, `Datumsfehler: ${JSON.stringify(dated.errors)}`)
+  const { collections: withDates } = buildCollections(config, { ...dated.draft })
+  const created = (number: string) => withDates.expressions.find((record) => record['@id'] === `expressions:${number}`)?.dateCreated
+  const same = (actual: unknown, expected: unknown) => JSON.stringify(actual) === JSON.stringify(expected)
+  check(same(created('9201'), { description: 'um 1601', year: '1601', certainty: 'terms:MediumCertainty' }), `Jahr: ${JSON.stringify(created('9201'))}`)
+  check(same(created('9202'), { description: 'März 1560 – 12. Juni 1561', notBefore: '1560-03-01', notAfter: '1561-06-12' }), `Zeitraum: ${JSON.stringify(created('9202'))}`)
+  check(same(created('9203'), { description: 'nach 1570', notBefore: '1571-01-01' }), `Offen: ${JSON.stringify(created('9203'))}`)
+  check(same(created('9204'), { description: '12. März 1560', date: '1560-03-12' }), `Excel-Datum: ${JSON.stringify(created('9204'))}`)
+  const source = (title: string) => withDates.manifestations.find((record) => JSON.stringify(record.titles).includes(title))
+  check(same(source('Druck datiert')?.publication, { label: '1560', startDate: '1560-01-01', endDate: '1560-12-31', publisherName: 'Phalèse' }), `Druck: ${JSON.stringify(source('Druck datiert')?.publication)}`)
+  check(same(source('Druck nur Text')?.publication, { label: 's. l. 1560' }), `Druck nur Text: ${JSON.stringify(source('Druck nur Text')?.publication)}`)
+  check(same(source('Handschrift datiert')?.dating, { description: '1585', year: '1585' }), `Handschrift: ${JSON.stringify(source('Handschrift datiert')?.dating)}`)
+}
 
 // Fehler werden mit Zeile und Spalte gemeldet
 const bad = importSheets(config, draft, [

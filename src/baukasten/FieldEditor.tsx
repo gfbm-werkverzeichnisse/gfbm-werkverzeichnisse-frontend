@@ -10,7 +10,7 @@ import { useMemo, useState } from 'react'
 import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
 import { indexDocument, type SearchDocument } from '../search/textSearch.ts'
-import { displayName, expressionLabel, searchEntries, TITLE_LANGUAGES, type Draft, type PlainEntity, type Values } from './generate.ts'
+import { displayName, expressionLabel, normalizeLink, searchEntries, TITLE_LANGUAGES, type Draft, type PlainEntity, type Values } from './generate.ts'
 import { DATE_KEYS, DATING_MODES, datingValues, FREE_MODE, parsePoint, proposedText, readDating, TEXT_KEY, type DateScheme, type Dating, type DatingMode } from './imprint.ts'
 import { isPartUsable, isSubfieldActive, type Config, type EntityKey, type Input, type Part } from './model.ts'
 
@@ -268,7 +268,19 @@ export function FieldEditor({ part, entity, field, value, onChange, context }: {
         />
       )
     case 'link':
-      return <TextField size="small" fullWidth type="url" label={label} placeholder="https://…" value={(value as string) ?? ''} onChange={(event) => onChange(event.target.value)} />
+      // Beim Verlassen ergaenzt: https:// vor www., Leerzeichen kodiert
+      return (
+        <TextField
+          size="small"
+          fullWidth
+          type="url"
+          label={label}
+          placeholder="https://…"
+          value={(value as string) ?? ''}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={(event) => event.target.value.trim() && onChange(normalizeLink(event.target.value))}
+        />
+      )
     case 'select':
       return (
         <TextField select size="small" fullWidth label={label} value={(value as string) ?? ''} onChange={(event) => onChange(event.target.value)}>
@@ -292,7 +304,7 @@ export function FieldEditor({ part, entity, field, value, onChange, context }: {
           size="small"
           options={[]}
           value={(value as string[]) ?? []}
-          onChange={(_, next) => onChange(next)}
+          onChange={(_, next) => onChange(input.kind === 'links' ? next.map(normalizeLink) : next)}
           renderInput={(params) => (
             <TextField
               {...params}
