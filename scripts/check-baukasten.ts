@@ -117,7 +117,6 @@ function fullDraft(config: Config): Draft {
         titles: [{ text: { de: 'Sonate' } }, { text: { de: 'Sonate D-Dur' } }],
         identifiers: [{ list: 'op.', value: '17' }],
         contributors: [{ agent: person, role: 'terms:Lyricist', certainty: 'terms:MediumCertainty' }],
-        status: 'authentic',
         genres: ['Sonate'],
         citations: [{ inBibliography: 'bibliography:ga-1', number: '3', page: '12', section: 'I' }],
         textSources: ['Psalm 150'],
@@ -311,21 +310,23 @@ for (const preset of PRESETS) {
 rmSync(scratch, { recursive: true, force: true })
 
 // Datumseingabe (imprint.ts): einzelnes Datum oder Zeitraum, in beiden Speicherformen.
-// Jede Eingabe wird beim Oeffnen wiedererkannt, der Text bleibt frei, was keine Eingabe so
-// erzeugt, bleibt "Eigene Angabe", und das Ergebnis besteht validate.py und den Export.
+// Jede Eingabe wird beim Oeffnen wiedererkannt, der Text wird aus dem Datum gebildet, was
+// keine Eingabe so erzeugt, bleibt "Eigene Angabe", und das Ergebnis besteht validate.py
+// und den Export.
 {
   const sorted = (object: Record<string, string | undefined> | undefined) => JSON.stringify(Object.entries(object ?? {}).filter(([, value]) => value !== undefined).sort())
   const cases: [string, Dating, Record<string, string>, Record<string, string>][] = [
-    // Name, Eingabe, erwartet in MeLODy-Form, erwartet in den Erscheinungsangaben (ohne Text)
+    // Name, Eingabe mit dem erwarteten Text, erwartet in MeLODy-Form, erwartet in den
+    // Erscheinungsangaben (ohne Text)
     ['jahr', { mode: 'single', from: '1560', to: '', text: '1560' }, { year: '1560' }, { startDate: '1560-01-01', endDate: '1560-12-31' }],
     ['monat', { mode: 'single', from: '3.1560', to: '', text: 'März 1560' }, { notBefore: '1560-03-01', notAfter: '1560-03-31' }, { startDate: '1560-03-01', endDate: '1560-03-31' }],
     ['tag', { mode: 'single', from: '12.3.1560', to: '', text: '12. März 1560' }, { date: '1560-03-12' }, { startDate: '1560-03-12', endDate: '1560-03-12' }],
     ['erster', { mode: 'single', from: '1.1.1560', to: '', text: '1. Januar 1560' }, { date: '1560-01-01' }, { startDate: '1560-01-01', endDate: '1560-01-01' }],
-    ['um', { mode: 'single', from: '1601', to: '', text: 'um 1601' }, { year: '1601' }, { startDate: '1601-01-01', endDate: '1601-12-31' }],
+    ['eins', { mode: 'single', from: '1601', to: '', text: '1601' }, { year: '1601' }, { startDate: '1601-01-01', endDate: '1601-12-31' }],
     ['jahre', { mode: 'range', from: '1560', to: '1565', text: '1560–1565' }, { notBefore: '1560-01-01', notAfter: '1565-12-31' }, { startDate: '1560-01-01', endDate: '1565-12-31' }],
     ['gemischt', { mode: 'range', from: '3.1560', to: '12.6.1561', text: 'März 1560 – 12. Juni 1561' }, { notBefore: '1560-03-01', notAfter: '1561-06-12' }, { startDate: '1560-03-01', endDate: '1561-06-12' }],
-    ['offen', { mode: 'range', from: '1571', to: '', text: 'nach 1570' }, { notBefore: '1571-01-01' }, { startDate: '1571-01-01' }],
-    ['vor', { mode: 'range', from: '1570', to: '1584', text: 'vor 1585' }, { notBefore: '1570-01-01', notAfter: '1584-12-31' }, { startDate: '1570-01-01', endDate: '1584-12-31' }],
+    ['offen', { mode: 'range', from: '1571', to: '', text: 'nicht vor 1571' }, { notBefore: '1571-01-01' }, { startDate: '1571-01-01' }],
+    ['bis', { mode: 'range', from: '1570', to: '1584', text: '1570–1584' }, { notBefore: '1570-01-01', notAfter: '1584-12-31' }, { startDate: '1570-01-01', endDate: '1584-12-31' }],
   ]
   const folder = path.join(dataRepo, 'examples')
   const draft = draftFromFiles(Object.fromEntries(DATA_FILES.map((file) => [file, readFileSync(path.join(folder, file), 'utf8')])), 'datierung')
@@ -347,6 +348,9 @@ rmSync(scratch, { recursive: true, force: true })
     draft.records.manifestations.push({ '@id': `manifestations:druck-${id}`, titles: [{ text: { '@none': `Druck ${id}` } }], classifications: ['terms:Print'], publication: { ...imprint, publisherName: 'Gardano' } })
   }
   check(proposedText({ mode: 'range', from: '3.1560', to: '12.6.1561', text: '' }) === 'März 1560 – 12. Juni 1561', 'Textvorschlag für einen Zeitraum stimmt nicht')
+  check(datingValues({ mode: 'single', from: '1601', to: '', text: 'um 1601' }, 'melody')?.description === '1601', 'Ein mitgegebener Text ersetzt den aus dem Datum gebildeten')
+  check(readDating({ description: 'ca. 1558', year: '1558' }, 'melody').mode === 'single', 'Ein früher eingegebener Text macht das Datum zur eigenen Angabe')
+  check(readDating({ label: 'ca. 1558', startDate: '1558-01-01', endDate: '1558-12-31' }, 'publication').text === 'ca. 1558', 'Ein früher eingegebener Text geht beim Öffnen verloren')
   check(proposedText({ mode: 'range', from: '1571', to: '', text: '' }) === 'nicht vor 1571', 'Textvorschlag für einen offenen Zeitraum stimmt nicht')
   check(datingValues({ mode: 'range', from: '', to: '1584', text: 'vor 1585' }, 'melody') === undefined, 'Ein Zeitraum ohne Von wird gespeichert, MeLODy lehnt das ab')
   check(datingValues({ mode: 'single', from: '29.2.1601', to: '', text: '' }, 'melody') === undefined, 'Ein 29. Februar ohne Schaltjahr wird gespeichert')
@@ -354,7 +358,16 @@ rmSync(scratch, { recursive: true, force: true })
   check(datingValues({ mode: 'range', from: '1560', to: '15', text: '' }, 'publication') === undefined, 'Ein ungültiges Bis wird übergangen')
   check(readDating({ description: 'um 1601', date: '1601-01-01' }, 'melody').mode === 'single', 'Ein 1. Januar wird nicht als Tag erkannt')
   check(readDating({ description: 'Ende 16. Jh.' }, 'melody').mode === 'free', 'Text ohne Datum gilt als Eingabe')
-  check(readDating({ description: 'x', startDate: '1560-01-01', endDate: '1565-12-31' }, 'melody').mode === 'free', 'Eine Dauer (Beginn/Ende) gilt als Eingabe und ginge verloren')
+  // Datumsspanne Startdatum/Enddatum, nur in MeLODy-Form
+  check(sorted(datingValues({ mode: 'duration', from: '1767', to: '1770', text: '' }, 'melody')) === sorted({ description: '1767–1770', startDate: '1767-01-01', endDate: '1770-12-31' }), 'Startdatum/Enddatum wird falsch gespeichert')
+  check(sorted(datingValues({ mode: 'duration', from: '3.1767', to: '', text: '' }, 'melody')) === sorted({ description: 'ab März 1767', startDate: '1767-03-01' }), 'Offenes Startdatum wird falsch gespeichert')
+  check(datingValues({ mode: 'duration', from: '1767', to: '', text: '' }, 'publication') === undefined, 'Startdatum/Enddatum als eigene Form bei Erscheinungsangaben')
+  check(melodyDateProblem(datingValues({ mode: 'duration', from: '1767', to: '1770', text: '' }, 'melody')!) === undefined, 'Startdatum/Enddatum gilt als fehlerhaft')
+  for (const values of [{ description: 'x', startDate: '1560-01-01', endDate: '1565-12-31' }, { startDate: '1560-03-01', endDate: '1560-03-31' }, { startDate: '1560-03-12' }]) {
+    const back = readDating(values, 'melody')
+    check(back.mode === 'duration' && sorted(datingValues(back, 'melody')) === sorted({ ...values, description: datingValues(back, 'melody')?.description }), `Startdatum/Enddatum ${JSON.stringify(values)} wird beim Öffnen nicht wiedererkannt: ${JSON.stringify(back)}`)
+  }
+  check(readDating({ startDate: '1560-03-12', endDate: '1560-02-01' }, 'melody').mode === 'free', 'Rückwärts laufendes Startdatum/Enddatum gilt als Eingabe')
   check(readDating({ label: 'vor 1585', endDate: '1584-12-31' }, 'publication').mode === 'free', 'Erscheinungsangabe nur mit Bis gilt als Eingabe')
   check(readDating({ label: 'Löwen 1560', startDate: '1560-01-01', endDate: '1560-12-31' }, 'publication').text === 'Löwen 1560', 'Der Text geht beim Öffnen verloren')
   check(readDating({}, 'publication').mode === '', 'Leere Erscheinungsangaben gelten als ausgefüllt')

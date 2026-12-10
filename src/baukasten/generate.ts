@@ -195,9 +195,6 @@ export function displayName(entity: EntityKey, record: Values): string {
   }
 }
 
-// Sprachkuerzel fuer Titel. Fuer en gibt es noch keinen Begriff in der Auswahl.
-export const TITLE_LANGUAGES = ['la', 'it', 'fr', 'de', 'en']
-
 const LANGUAGE_TERMS: Record<string, string> = {
   la: 'terms:Latin',
   it: 'terms:Italian',

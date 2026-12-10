@@ -1,31 +1,51 @@
-// Datumseingabe wie im MeLODy-Editor: ein einzelnes Datum oder ein Zeitraum, dazu der Text
-// wie in der Literatur (und, wo MeLODy es kennt, die Sicherheit als eigenes Feld). Zwei
-// Speicherformen:
+// Datumseingabe wie im MeLODy-Editor: ein einzelnes Datum oder ein Zeitraum (und, wo MeLODy
+// es kennt, die Sicherheit als eigenes Feld). Den Text, etwa "12. März 1560", bildet der
+// Baukasten selbst aus dem Datum; eingegeben wird er nicht. Zwei Speicherformen:
 //
 // melody: ein Datum wie in MeLODy (Entstehung, Geburt, Tod, Datierung einer Handschrift).
 //   Text in description, dazu genau eine maschinenlesbare Form:
 //   - einzelnes Datum: date (Tag) oder year (Jahr), melod:ExactDate. Ein Monat ist dort
 //     nicht vorgesehen und wird zur Spanne vom Ersten bis zum Monatsende.
-//   - Zeitraum: notBefore, optional notAfter, melod:Date ("irgendwann dazwischen").
-//   Die Regeln des MeLODy-Editors verlangen fuer eine Spanne immer den Anfang; "Von" ist
-//   deshalb Pflicht, "Bis" nicht.
+//   - Datumsspanne "Nicht vor/Nicht nach": notBefore, optional notAfter, melod:Date
+//     ("irgendwann dazwischen").
+//   - Datumsspanne "Startdatum/Enddatum": startDate, optional endDate, melod:Date
+//     ("die ganze Zeit ueber", etwa eine Entstehung ueber mehrere Jahre).
+//   Die Regeln des MeLODy-Editors verlangen fuer eine Spanne immer den Anfang; er ist
+//   deshalb Pflicht, das Ende nicht.
 // publication: die Erscheinungsangaben eines Drucks (schema:PublicationEvent). Text in
 //   label, dazu startDate und endDate; eine Sicherheit kennt MeLODy dort nicht.
 //
 // Die Auswahl steht nirgends; sie wird beim Oeffnen aus den maschinenlesbaren Werten
-// zurueckgelesen, der Text bleibt dabei, wie er ist. Was sich nicht genau so wieder
-// erzeugen laesst, gilt als "Eigene Angabe", und es aendert sich nichts.
+// zurueckgelesen. Ein vorhandener Text bleibt dabei stehen, bis jemand das Datum aendert.
+// Was sich nicht genau so wieder erzeugen laesst, gilt als "Eigene Angabe", und es aendert
+// sich nichts.
 //
 // Ein Datum ist ein Jahr, ein Monat oder ein Tag: eingegeben als 1560, 3.1560 oder
 // 12.3.1560.
 
-export type DatingMode = '' | 'single' | 'range' | 'free'
+// range: Nicht vor/Nicht nach, duration: Startdatum/Enddatum (nur MeLODy-Form; bei
+// Erscheinungsangaben ist range schon Startdatum/Enddatum).
+export type DatingMode = '' | 'single' | 'range' | 'duration' | 'free'
 export type DateScheme = 'publication' | 'melody'
 
-export const DATING_MODES: { value: DatingMode; label: string }[] = [
-  { value: 'single', label: 'Einzelnes Datum' },
-  { value: 'range', label: 'Zeitraum' },
-]
+// Die Bezeichnungen des MeLODy-Editors. Dort steht die Datumsspanne als eine Auswahl, in
+// der man eine der beiden Formen ausfuellt.
+export const DATING_MODES: Record<DateScheme, { value: DatingMode; label: string }[]> = {
+  melody: [
+    { value: 'single', label: 'Exaktes Datum' },
+    { value: 'range', label: 'Datumsspanne: Nicht vor/Nicht nach' },
+    { value: 'duration', label: 'Datumsspanne: Startdatum/Enddatum' },
+  ],
+  publication: [
+    { value: 'single', label: 'Exaktes Datum' },
+    { value: 'range', label: 'Datumsspanne' },
+  ],
+}
+
+// Die Beschriftung von Anfang und Ende je Form
+export function boundLabels(mode: DatingMode, scheme: DateScheme): [string, string] {
+  return scheme === 'melody' && mode === 'range' ? ['Nicht vor', 'Nicht nach'] : ['Startdatum', 'Enddatum']
+}
 export const FREE_MODE = { value: 'free' as DatingMode, label: 'Eigene Angabe' }
 
 // Die Felder, die die Eingabe je Speicherform schreibt. Alles andere (Ort, Verlag,
@@ -41,7 +61,7 @@ export interface Dating {
   // Wie eingegeben, etwa 12.3.1560
   from: string
   to: string
-  // Der Text wie in der Literatur, etwa "um 1601"
+  // Der gespeicherte Text; nur bei "Eigene Angabe" von Belang, sonst wird er gebildet.
   text: string
 }
 
@@ -112,7 +132,7 @@ function pointOfEnd(text: string | undefined): Point | null {
   return month === 12 && day === 31 ? point(year) : day === daysIn(year, month) ? point(year, month) : point(year, month, day)
 }
 
-// Der Textvorschlag zu einer Eingabe; die Redaktion kann ihn frei aendern.
+// Der Text zu einer Eingabe, etwa "12. März 1560" oder "1560–1565".
 export function proposedText(dating: Dating): string {
   const from = parsePoint(dating.from)
   const to = parsePoint(dating.to)
@@ -122,9 +142,9 @@ export function proposedText(dating: Dating): string {
   if (dating.mode === 'single') {
     return labelOf(from)
   }
-  if (dating.mode === 'range') {
+  if (dating.mode === 'range' || dating.mode === 'duration') {
     if (!to) {
-      return `nicht vor ${labelOf(from)}`
+      return `${dating.mode === 'duration' ? 'ab' : 'nicht vor'} ${labelOf(from)}`
     }
     // Reine Jahre wie 1560–1565 ohne Leerzeichen, sonst mit.
     return `${labelOf(from)}${from.month === undefined && to.month === undefined ? '–' : ' – '}${labelOf(to)}`
@@ -153,32 +173,46 @@ export function datingValues(dating: Dating, scheme: DateScheme): DatingValues |
   if (dating.mode === 'free') {
     return undefined
   }
-  const from = parsePoint(dating.from)
-  const to = dating.mode === 'range' && dating.to.trim() !== '' ? parsePoint(dating.to) : null
-  if (!from || (dating.mode === 'range' && dating.to.trim() !== '' && (!to || endOf(to) < startOf(from)))) {
+  const spanning = dating.mode === 'range' || dating.mode === 'duration'
+  if (dating.mode === 'duration' && scheme !== 'melody') {
     return undefined
   }
-  const text = dating.text.trim() === '' ? undefined : dating.text
+  const from = parsePoint(dating.from)
+  const to = spanning && dating.to.trim() !== '' ? parsePoint(dating.to) : null
+  if (!from || (spanning && dating.to.trim() !== '' && (!to || endOf(to) < startOf(from)))) {
+    return undefined
+  }
+  const text = proposedText(dating) || undefined
   let machine: DatingValues
   if (scheme === 'melody') {
-    machine = dating.mode === 'single' ? melodyPoint(from) : { notBefore: iso(startOf(from)), notAfter: to ? iso(endOf(to)) : undefined }
+    machine =
+      dating.mode === 'single'
+        ? melodyPoint(from)
+        : dating.mode === 'duration'
+          ? { startDate: iso(startOf(from)), endDate: to ? iso(endOf(to)) : undefined }
+          : { notBefore: iso(startOf(from)), notAfter: to ? iso(endOf(to)) : undefined }
   } else {
     machine = dating.mode === 'single' ? { startDate: iso(startOf(from)), endDate: iso(endOf(from)) } : { startDate: iso(startOf(from)), endDate: to ? iso(endOf(to)) : undefined }
   }
   return { ...cleared, [TEXT_KEY[scheme]]: text, ...machine }
 }
 
-const same = (a: DatingValues, b: DatingValues, scheme: DateScheme) => DATE_KEYS[scheme].every((key) => (a[key] ?? '') === (b[key] ?? ''))
+// Vergleicht nur die maschinenlesbaren Werte: Ein frueher eingegebener Text wie "ca. 1558"
+// macht ein Datum nicht zur eigenen Angabe.
+const same = (a: DatingValues, b: DatingValues, scheme: DateScheme) => DATE_KEYS[scheme].every((key) => key === TEXT_KEY[scheme] || (a[key] ?? '') === (b[key] ?? ''))
 
 // Die Eingabe zu gespeicherten Werten, nur aus den maschinenlesbaren gelesen.
 function candidateOf(values: DatingValues, scheme: DateScheme): Dating | null {
   const text = values[TEXT_KEY[scheme]] ?? ''
   const single = (p: Point | null): Dating | null => (p ? { mode: 'single', from: inputOf(p), to: '', text } : null)
-  const range = (low: string | undefined, high: string | undefined): Dating | null => {
+  const range = (low: string | undefined, high: string | undefined, mode: DatingMode = 'range'): Dating | null => {
     const from = pointOfStart(low)
     const to = high ? pointOfEnd(high) : null
     if (!from || (high && !to)) {
       return null
+    }
+    if (mode === 'duration') {
+      return { mode, from: inputOf(from), to: to ? inputOf(to) : '', text }
     }
     // Genau ein Monat oder ein Tag ist ein einzelnes Datum.
     if (to && from.day === undefined && from.month !== undefined && iso(endOf(from)) === high) {
@@ -198,7 +232,7 @@ function candidateOf(values: DatingValues, scheme: DateScheme): Dating | null {
     if (values.year) {
       return /^\d{4}$/.test(values.year) ? single(point(Number(values.year))) : null
     }
-    return values.notBefore ? range(values.notBefore, values.notAfter) : null
+    return values.notBefore ? range(values.notBefore, values.notAfter) : values.startDate ? range(values.startDate, values.endDate, 'duration') : null
   }
   if (!values.startDate) {
     return null
@@ -226,17 +260,17 @@ export function readDating(values: DatingValues, scheme: DateScheme): Dating {
 export function melodyDateProblem(values: DatingValues): string | undefined {
   const forms = ['date', 'year', 'notBefore', 'startDate'].filter((key) => values[key])
   if (forms.length === 0) {
-    return values.notAfter ? '„Nicht nach“ braucht in MeLODy auch „Nicht vor“.' : values.endDate ? '„Ende“ braucht einen Beginn.' : 'Kein maschinenlesbares Datum: MeLODy verlangt einen Tag, ein Jahr oder einen Zeitraum.'
+    return values.notAfter ? '„Nicht nach“ braucht in MeLODy auch „Nicht vor“.' : values.endDate ? '„Enddatum“ braucht ein „Startdatum“.' : 'Kein maschinenlesbares Datum: MeLODy verlangt ein exaktes Datum oder eine Datumsspanne.'
   }
   if (forms.length > 1 || (values.notAfter && !values.notBefore) || (values.endDate && !values.startDate)) {
-    return 'Mehrere Datumsformen zugleich: Tag, Jahr, „Nicht vor/nach“ und „Beginn/Ende“ schließen einander aus.'
+    return 'Mehrere Datumsformen zugleich: Datum, Jahr, „Nicht vor/nach“ und „Startdatum/Enddatum“ schließen einander aus.'
   }
   if (values.year && !/^\d{4}$/.test(values.year)) {
     return `Jahr „${values.year}“ braucht vier Ziffern.`
   }
   const [low, high] = values.notBefore ? [values.notBefore, values.notAfter] : [values.startDate, values.endDate]
   if (low && high && high < low) {
-    return 'Der Zeitraum endet vor seinem Beginn.'
+    return 'Die Datumsspanne endet vor ihrem Beginn.'
   }
   return undefined
 }

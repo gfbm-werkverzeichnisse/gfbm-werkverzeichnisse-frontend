@@ -350,7 +350,6 @@ export function WorkDetailPage() {
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
           <Chip label={formatCatalogNumber(work.number)} size="small" sx={{ fontWeight: 700 }} />
           {!isBaseWork(work) && <Chip label="Teil" size="small" variant="outlined" />}
-          {work.status && <Chip label={work.status} size="small" variant="outlined" />}
           <Box sx={{ flexGrow: 1 }} />
           <EditRecordButton entity="works" id={work['@id']} label="Werk" />
         </Stack>

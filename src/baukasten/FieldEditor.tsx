@@ -10,8 +10,9 @@ import { useMemo, useState } from 'react'
 import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
 import { indexDocument, type SearchDocument } from '../search/textSearch.ts'
-import { displayName, expressionLabel, normalizeLink, searchEntries, TITLE_LANGUAGES, type Draft, type PlainEntity, type Values } from './generate.ts'
-import { DATE_KEYS, DATING_MODES, datingValues, FREE_MODE, parsePoint, proposedText, readDating, TEXT_KEY, type DateScheme, type Dating, type DatingMode } from './imprint.ts'
+import { displayName, expressionLabel, normalizeLink, searchEntries, type Draft, type PlainEntity, type Values } from './generate.ts'
+import { boundLabels, DATE_KEYS, DATING_MODES, datingValues, FREE_MODE, parsePoint, readDating, TEXT_KEY, type DateScheme, type Dating, type DatingMode } from './imprint.ts'
+import { LANGUAGE_CHOICES, languageLabel, NO_LANGUAGE } from './languages.ts'
 import { isPartUsable, isSubfieldActive, type Config, type EntityKey, type Input, type Part } from './model.ts'
 
 export interface EditorContext {
@@ -176,24 +177,22 @@ function PiecePicker({ label, value, onChange, context }: { label: string; value
 }
 
 function TitleRow({ value, label, onChange, onRemove }: { value: Record<string, string>; label: string; onChange: (next: Record<string, string>) => void; onRemove?: () => void }) {
-  const [language = '@none', text = ''] = Object.entries(value)[0] ?? []
+  const [language = NO_LANGUAGE, text = ''] = Object.entries(value)[0] ?? []
+  // Alle Sprachen, die MeLODy kennt, durchsuchbar; ein anderes vorhandenes Kuerzel bleibt waehlbar.
+  const choices = LANGUAGE_CHOICES.includes(language) ? LANGUAGE_CHOICES : [language, ...LANGUAGE_CHOICES]
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-      <TextField
-        select
+      <Autocomplete
         size="small"
-        label="Sprache"
+        disableClearable
+        options={choices}
         value={language}
-        onChange={(event) => onChange({ [event.target.value]: text })}
-        sx={{ width: 96, flexShrink: 0 }}
-      >
-        <MenuItem value="@none">ohne</MenuItem>
-        {TITLE_LANGUAGES.map((code) => (
-          <MenuItem key={code} value={code}>
-            {code}
-          </MenuItem>
-        ))}
-      </TextField>
+        getOptionLabel={languageLabel}
+        onChange={(_event, next) => onChange({ [next]: text })}
+        renderInput={(params) => <TextField {...params} label="Sprache" />}
+        slotProps={{ popper: { sx: { minWidth: 220 } } }}
+        sx={{ width: 190, flexShrink: 0 }}
+      />
       <TextField size="small" fullWidth label={label} value={text} onChange={(event) => onChange({ [language]: event.target.value })} />
       {onRemove && (
         <IconButton size="small" aria-label={`${label} entfernen`} onClick={onRemove}>
@@ -421,20 +420,18 @@ export function FieldEditor({ part, entity, field, value, onChange, context }: {
   }
 }
 
-// Datumseingabe wie im MeLODy-Editor, siehe imprint.ts: einzelnes Datum oder Zeitraum, der
-// Text wie in der Literatur und die uebrigen Teile (Sicherheit; bei Erscheinungsangaben Ort
-// und Verlag). Nur bei "Eigene Angabe", fuer Daten, die in keine Form passen, tippt man
-// die gespeicherten Felder selbst.
+// Datumseingabe wie im MeLODy-Editor, siehe imprint.ts: einzelnes Datum oder Zeitraum und
+// die uebrigen Teile (Sicherheit; bei Erscheinungsangaben Ort und Verlag). Den Text bildet
+// der Baukasten. Nur bei "Eigene Angabe", fuer Daten, die in keine Form passen, tippt man
+// die gespeicherten Felder samt Text selbst.
 function DatingEditor({ scheme, parts, entity, field, value, onChange, context }: { scheme: DateScheme; parts: Part[]; entity: EntityKey; field: Part; value: Values; onChange: (next: unknown) => void; context: EditorContext }) {
   const keys = DATE_KEYS[scheme]
   // Die Eingabe merkt sich auch Unfertiges, etwa ein halb getipptes Datum.
   const [dating, setDating] = useState<Dating>(() => readDating(Object.fromEntries(keys.map((key) => [key, value[key] as string | undefined])), scheme))
   const [offerFree] = useState(() => dating.mode === 'free')
   const update = (next: Dating) => {
-    // Der Text folgt den Daten, solange niemand ihn selbst geaendert hat.
-    const followed = dating.text.trim() === '' || dating.text === proposedText(dating) ? { ...next, text: proposedText(next) || next.text } : next
-    setDating(followed)
-    const built = datingValues(followed, scheme)
+    setDating(next)
+    const built = datingValues(next, scheme)
     if (built) {
       onChange({ ...value, ...built })
     }
@@ -459,42 +456,36 @@ function DatingEditor({ scheme, parts, entity, field, value, onChange, context }
   }
   const mode = dating.mode
   const textPart = parts.find((part) => part.key === TEXT_KEY[scheme])
-  // Bei "Eigene Angabe" die Datumsfelder; Beginn und Ende eines MeLODy-Datums nur, wenn
-  // schon etwas darin steht, denn die Eingabe erzeugt sie nie.
-  const freeParts = parts.filter((part) => keys.includes(part.key) && part.key !== TEXT_KEY[scheme] && (scheme === 'publication' || !['startDate', 'endDate'].includes(part.key) || value[part.key]))
+  // Bei "Eigene Angabe" alle Datumsfelder einzeln
+  const freeParts = parts.filter((part) => keys.includes(part.key) && part.key !== TEXT_KEY[scheme])
   return (
     <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(auto-fit, minmax(160px, 1fr))' } }}>
       <TextField select size="small" fullWidth label="Datum" value={mode} onChange={(event) => update({ ...dating, mode: event.target.value as DatingMode })}>
         <MenuItem value="">
           <em>keine Angabe</em>
         </MenuItem>
-        {[...DATING_MODES, ...(offerFree ? [FREE_MODE] : [])].map((option) => (
+        {[...DATING_MODES[scheme], ...(offerFree ? [FREE_MODE] : [])].map((option) => (
           <MenuItem key={option.value} value={option.value}>
             {option.label}
           </MenuItem>
         ))}
       </TextField>
       {mode === 'single' && date('from', 'Datum')}
-      {mode === 'range' && (
+      {(mode === 'range' || mode === 'duration') && (
         <>
-          {date('from', 'Von')}
-          {date('to', 'Bis', 'leer lassen, wenn offen')}
+          {date('from', boundLabels(mode, scheme)[0])}
+          {date('to', boundLabels(mode, scheme)[1], 'leer lassen, wenn offen')}
         </>
       )}
-      {mode !== '' && textPart && (
+      {mode === 'free' && textPart && (
         <TextField
           size="small"
           fullWidth
-          label="Wie in der Literatur"
-          placeholder="um 1601"
+          label={textPart.label}
           value={dating.text}
           onChange={(event) => {
-            const next = { ...dating, text: event.target.value }
-            setDating(next)
-            const built = mode === 'free' ? { [TEXT_KEY[scheme]]: event.target.value || undefined } : datingValues(next, scheme)
-            if (built) {
-              onChange({ ...value, ...built })
-            }
+            setDating({ ...dating, text: event.target.value })
+            onChange({ ...value, [TEXT_KEY[scheme]]: event.target.value || undefined })
           }}
         />
       )}

@@ -18,14 +18,14 @@ import {
   missingRequired,
   newRecordId,
   recordFromName,
-  TITLE_LANGUAGES,
   withSourceItem,
   type Draft,
   type PlainEntity,
   type Values,
   type WorkDraft,
 } from './generate.ts'
-import { DATE_KEYS, datingValues, proposedText, TEXT_KEY, type DateScheme, type Dating } from './imprint.ts'
+import { COMMON_LANGUAGES, NO_LANGUAGE_LABEL, parseLanguage } from './languages.ts'
+import { DATE_KEYS, DATING_MODES, datingValues, type DateScheme } from './imprint.ts'
 import { ENTITIES, entityOf, isEntityActive, isFieldActive, isPartUsable, isSubfieldActive, type Config, type EntityKey, type FieldDef, type Input, type Part } from './model.ts'
 
 export type Cell = string | number | Date | null
@@ -41,13 +41,13 @@ export interface SheetInput {
 export type Multi = 'none' | 'list' | 'row'
 
 type Slot =
-  // Ein einfaches Feld oder ein Teil eines zusammengesetzten Felds wie der Entstehungszeit
+  // Ein einfaches Feld oder ein Teil eines zusammengesetzten Felds wie dem Entstehungsdatum
   | { kind: 'value'; field: FieldDef; part?: Part }
   // Ein Teil eines Felds mit Zeilen, etwa die Person unter den Beteiligten
   | { kind: 'row'; field: FieldDef; part: Part }
   | { kind: 'title'; field: FieldDef; role: 'main' | 'language' | 'more' }
   // Ein Datum wie im Formular: Datum, bei einem Zeitraum Bis, und der Text
-  | { kind: 'dating'; field: FieldDef; role: 'date' | 'to' | 'text' }
+  | { kind: 'dating'; field: FieldDef; role: 'date' | 'to' | 'form' }
 
 export interface Column {
   header: string
@@ -143,9 +143,17 @@ function columnsOf(config: Config, key: EntityKey, scope: Column['scope'], prefi
       const text: Input = { kind: 'text' }
       columns.push(column(name, input.typed ? 'Der Haupttitel.' : field.help, text, 'none', required, scope, { kind: 'title', field, role: 'main' }))
       columns.push({
-        ...column(`${name}: Sprache`, 'Sprache der Titel als Kürzel: la, it, fr, de oder en. Leer lassen, wenn keine.', text, 'none', false, scope, { kind: 'title', field, role: 'language' }),
-        options: TITLE_LANGUAGES,
-        strict: true,
+        ...column(
+          `${name}: Sprache`,
+          'Sprache der Titel als Kürzel oder Name, etwa la oder Latein. Möglich sind alle Sprachen, die MeLODy kennt, nicht nur die in der Auswahl. Leer oder „keine Angabe“, wenn keine; MeLODy verlangt aber bei Werk und Fassung eine Sprache.',
+          text,
+          'none',
+          false,
+          scope,
+          { kind: 'title', field, role: 'language' },
+        ),
+        options: [NO_LANGUAGE_LABEL, ...COMMON_LANGUAGES],
+        strict: false,
       })
       if (input.max === undefined || input.max > 1) {
         const more = input.typed ? `${prefix}Titelvarianten` : `${name}: weitere`
@@ -154,9 +162,23 @@ function columnsOf(config: Config, key: EntityKey, scope: Column['scope'], prefi
     } else if (input.kind === 'object' && input.editor) {
       // Ein Datum wie im Formular statt der gespeicherten Einzelfelder (Tag, Jahr, Nicht vor ...)
       const text: Input = { kind: 'text' }
-      columns.push(column(`${name}: Datum`, `${field.help} Ein einzelnes Datum oder der Beginn eines Zeitraums: 1560, 3.1560 oder 12.3.1560.`, text, 'none', false, scope, { kind: 'dating', field, role: 'date' }))
-      columns.push(column(`${name}: Bis`, 'Nur bei einem Zeitraum sein Ende, wie Datum. „offen“, wenn nur der Beginn bekannt ist.', text, 'none', false, scope, { kind: 'dating', field, role: 'to' }))
-      columns.push(column(`${name}: Wie in der Literatur`, 'Die Angabe als Text, etwa „um 1601“ oder „vor 1585“. Leer lassen, dann wird sie aus dem Datum gebildet.', text, 'none', false, scope, { kind: 'dating', field, role: 'text' }))
+      columns.push(column(`${name}: Datum`, `${field.help} Ein exaktes Datum oder der Beginn einer Datumsspanne: 1560, 3.1560 oder 12.3.1560.`, text, 'none', false, scope, { kind: 'dating', field, role: 'date' }))
+      columns.push(column(`${name}: Bis`, 'Nur bei einer Datumsspanne ihr Ende, wie Datum. „offen“, wenn nur der Beginn bekannt ist.', text, 'none', false, scope, { kind: 'dating', field, role: 'to' }))
+      if (input.editor !== 'imprint') {
+        columns.push({
+          ...column(
+            `${name}: Form`,
+            'Wie im MeLODy-Editor. Leer: mit „Bis“ eine Datumsspanne Nicht vor/Nicht nach (irgendwann dazwischen), sonst ein exaktes Datum. „Datumsspanne: Startdatum/Enddatum“ heißt: die ganze Zeit über, etwa eine Entstehung über mehrere Jahre.',
+            text,
+            'none',
+            false,
+            scope,
+            { kind: 'dating', field, role: 'form' },
+          ),
+          options: DATING_MODES.melody.map((mode) => mode.label),
+          strict: true,
+        })
+      }
       const keys = DATE_KEYS[input.editor === 'imprint' ? 'publication' : 'melody']
       for (const part of input.parts.filter((candidate) => !keys.includes(candidate.key) && isPartUsable(config, candidate) && isSubfieldActive(config, key, field, candidate))) {
         columns.push(column(`${name}: ${part.label}`, [field.help, part.help].filter(Boolean).join(' '), part.input, 'none', false, scope, { kind: 'value', field, part }))
@@ -232,7 +254,7 @@ interface Pending {
   expression: Values
   titles: Map<string, TitleState>
   // Datumsspalten je Feld, erst nach der Zeile ausgewertet
-  datings: Map<string, { field: FieldDef; scope: Column['scope']; date: string; to: string; text: string; where: Issue }>
+  datings: Map<string, { field: FieldDef; scope: Column['scope']; date: string; to: string; form: string; where: Issue }>
   id: string
   // Eine Fassung bekommt ihre ID mit dem Werk.
   work?: WorkDraft
@@ -480,7 +502,7 @@ export function importSheets(config: Config, draft: Draft, sheets: SheetInput[])
 
         if (slot.kind === 'dating') {
           const key = `${column.scope}.${slot.field.key}`
-          const state = owner.datings.get(key) ?? { field: slot.field, scope: column.scope, date: '', to: '', text: '', where: { ...where, column: undefined } }
+          const state = owner.datings.get(key) ?? { field: slot.field, scope: column.scope, date: '', to: '', form: '', where: { ...where, column: undefined } }
           owner.datings.set(key, state)
           state[slot.role === 'date' ? 'date' : slot.role] = text
           continue
@@ -494,10 +516,13 @@ export function importSheets(config: Config, draft: Draft, sheets: SheetInput[])
             state.main = text
           } else if (slot.role === 'more') {
             state.more.push(text)
-          } else if (TITLE_LANGUAGES.includes(text.toLowerCase())) {
-            state.language = text.toLowerCase()
           } else {
-            fail(`„${text}“ ist kein Sprachkürzel (${TITLE_LANGUAGES.join(', ')}).`)
+            const language = parseLanguage(text)
+            if (language) {
+              state.language = language
+            } else {
+              fail(`„${text}“ ist keine Sprache, die MeLODy kennt (Kürzel wie la, it, fr, de, en oder der deutsche Name).`)
+            }
           }
           continue
         }
@@ -576,22 +601,26 @@ export function importSheets(config: Config, draft: Draft, sheets: SheetInput[])
       const scheme: DateScheme = input.editor === 'imprint' ? 'publication' : 'melody'
       const target = state.scope === 'expression' ? pending.expression : pending.values
       const where = { ...state.where, column: `${(state.scope === 'expression' ? EXPRESSION_PREFIX : '') + state.field.label}: Datum` }
-      let values: Record<string, string | undefined> | undefined
-      if (!state.date && !state.to) {
-        if (scheme === 'melody') {
-          errors.push({ ...where, text: 'Es fehlt das Datum: MeLODy verlangt neben dem Text ein Jahr, einen Tag oder einen Zeitraum.' })
-          continue
-        }
-        values = { [TEXT_KEY[scheme]]: state.text }
-      } else {
-        const open = normalize(state.to) === 'offen'
-        const dating: Dating = { mode: state.to ? 'range' : 'single', from: pointInput(state.date), to: open ? '' : pointInput(state.to), text: '' }
-        dating.text = state.text || proposedText(dating)
-        values = datingValues(dating, scheme)
-        if (!values) {
-          errors.push({ ...where, text: `„${[state.date, state.to].filter(Boolean).join(' bis ')}“ ist kein gültiges Datum (1560, 3.1560 oder 12.3.1560; Bis nicht vor dem Datum).` })
-          continue
-        }
+      if (!state.date) {
+        errors.push({ ...where, text: state.to ? '„Bis“ braucht ein Datum als Beginn.' : 'Eine Form ohne Datum.' })
+        continue
+      }
+      // Auch kurz: „Startdatum/Enddatum“ statt „Datumsspanne: Startdatum/Enddatum“
+      const chosen = state.form ? DATING_MODES[scheme].find((mode) => normalize(mode.label).endsWith(normalize(state.form))) : undefined
+      if (state.form && !chosen) {
+        errors.push({ ...where, column: where.column.replace(/Datum$/, 'Form'), text: `„${state.form}“ ist keine Form (${DATING_MODES[scheme].map((mode) => mode.label).join('; ')}).` })
+        continue
+      }
+      const mode = chosen?.value ?? (state.to ? 'range' : 'single')
+      if (mode === 'single' && state.to) {
+        errors.push({ ...where, text: 'Ein exaktes Datum hat kein „Bis“.' })
+        continue
+      }
+      const open = normalize(state.to) === 'offen'
+      const values = datingValues({ mode, from: pointInput(state.date), to: open ? '' : pointInput(state.to), text: '' }, scheme)
+      if (!values) {
+        errors.push({ ...where, text: `„${[state.date, state.to].filter(Boolean).join(' bis ')}“ ist kein gültiges Datum (1560, 3.1560 oder 12.3.1560; Bis nicht vor dem Datum).` })
+        continue
       }
       const container = (target[state.field.key] as Values | undefined) ?? {}
       target[state.field.key] = { ...container, ...Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) }

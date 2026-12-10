@@ -148,7 +148,7 @@ function formatKey(key: RawExpression['key']): string {
 
 const METER_SYMBOLS: Record<string, string> = { common: 'C', cut: '¢' }
 
-// Ein MeLODy-Datum als Text: die Angabe wie in der Literatur, sonst das maschinenlesbare.
+// Ein MeLODy-Datum als Text: der gespeicherte Text, sonst das maschinenlesbare.
 function dateText(date: RawDate | string | undefined): string {
   if (typeof date === 'string' || !date) {
     return date ?? ''
@@ -254,7 +254,6 @@ export const works: Work[] = rawWorks
       languages: main?.languages ?? [],
       versions,
       expression: main,
-      status: raw.status ?? null,
       sameAs: raw.sameAs ?? [],
       notes: raw.notes ?? [],
     }

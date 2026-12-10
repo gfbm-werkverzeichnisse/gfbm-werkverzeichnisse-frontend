@@ -139,43 +139,48 @@ for (const [name, base] of [['gleich danach', result.draft], ['nach dem Speicher
   check(wrongLink.errors.some((issue) => issue.text.includes('kein Link')), 'Ein Text ohne Domain gilt als Link')
 }
 
-// Datumsspalten wie im Formular: Datum, Bis, Wie in der Literatur
+// Datumsspalten wie im Formular: Datum und Bis, der Text wird gebildet
 {
   const dated = importSheets(config, draft, [
     {
       name: 'Werke',
       rows: [
-        { number: 1, cells: ['Titel', 'Verzeichnisnummer: Nummer', 'Fassung: Entstehungszeit: Datum', 'Fassung: Entstehungszeit: Bis', 'Fassung: Entstehungszeit: Wie in der Literatur', 'Fassung: Entstehungszeit: Sicherheit'] },
-        { number: 2, cells: ['Jahr', '9201', 1601, null, 'um 1601', 'mittel'] },
-        { number: 3, cells: ['Zeitraum', '9202', '3.1560', '12.6.1561', null, null] },
-        { number: 4, cells: ['Offen', '9203', '1571', 'offen', 'nach 1570', null] },
-        { number: 5, cells: ['Excel-Datum', '9204', new Date(Date.UTC(1560, 2, 12)), null, null, null] },
-        { number: 6, cells: ['Falsch', '9205', '31.2.1560', null, null, null] },
-        { number: 7, cells: ['Nur Text', '9206', null, null, 'Ende 16. Jh.', null] },
+        { number: 1, cells: ['Titel', 'Verzeichnisnummer: Nummer', 'Fassung: Entstehungsdatum: Datum', 'Fassung: Entstehungsdatum: Bis', 'Fassung: Entstehungsdatum: Sicherheit', 'Fassung: Entstehungsdatum: Form'] },
+        { number: 2, cells: ['Jahr', '9201', 1601, null, 'mittel'] },
+        { number: 3, cells: ['Zeitraum', '9202', '3.1560', '12.6.1561', null] },
+        { number: 4, cells: ['Offen', '9203', '1571', 'offen', null] },
+        { number: 5, cells: ['Excel-Datum', '9204', new Date(Date.UTC(1560, 2, 12)), null, null] },
+        { number: 6, cells: ['Falsch', '9205', '31.2.1560', null, null] },
+        { number: 7, cells: ['Nur Bis', '9206', null, '1570', null] },
+        { number: 8, cells: ['Dauer', '9207', '1767', '1770', null, 'Datumsspanne: Startdatum/Enddatum'] },
+        { number: 9, cells: ['Dauer kurz', '9208', '1767', null, null, 'startdatum/enddatum'] },
+        { number: 10, cells: ['Exakt mit Bis', '9209', '1767', '1770', null, 'Exaktes Datum'] },
+        { number: 11, cells: ['Unbekannte Form', '9210', '1767', null, null, 'ungefähr'] },
       ],
     },
     {
       name: 'Quellen',
       rows: [
-        { number: 1, cells: ['Titel', 'Art', 'Erscheinungsangaben: Datum', 'Erscheinungsangaben: Bis', 'Erscheinungsangaben: Wie in der Literatur', 'Erscheinungsangaben: Verlag', 'Datierung der Handschrift: Datum'] },
-        { number: 2, cells: ['Druck datiert', 'Druck', '1560', null, null, 'Phalèse', null] },
-        { number: 3, cells: ['Druck nur Text', 'Druck', null, null, 's. l. 1560', null, null] },
-        { number: 4, cells: ['Handschrift datiert', 'Handschrift', null, null, null, null, '1585'] },
+        { number: 1, cells: ['Titel', 'Art', 'Erscheinungsangaben: Datum', 'Erscheinungsangaben: Bis', 'Erscheinungsangaben: Verlag', 'Datierung der Handschrift: Datum'] },
+        { number: 2, cells: ['Druck datiert', 'Druck', '1560', null, 'Phalèse', null] },
+        { number: 3, cells: ['Handschrift datiert', 'Handschrift', null, null, null, '1585'] },
       ],
     },
   ])
   const errorRows = dated.errors.map((issue) => issue.row)
-  check(errorRows.includes(6) && errorRows.includes(7) && dated.errors.length === 2, `Datumsfehler: ${JSON.stringify(dated.errors)}`)
+  check([6, 7, 10, 11].every((row) => errorRows.includes(row)) && dated.errors.length === 4, `Datumsfehler: ${JSON.stringify(dated.errors)}`)
+  check(dated.errors.some((issue) => issue.row === 11 && issue.column === 'Fassung: Entstehungsdatum: Form'), `Unbekannte Form an falscher Spalte: ${JSON.stringify(dated.errors)}`)
   const { collections: withDates } = buildCollections(config, { ...dated.draft })
   const created = (number: string) => withDates.expressions.find((record) => record['@id'] === `expressions:${number}`)?.dateCreated
   const same = (actual: unknown, expected: unknown) => JSON.stringify(actual) === JSON.stringify(expected)
-  check(same(created('9201'), { description: 'um 1601', year: '1601', certainty: 'terms:MediumCertainty' }), `Jahr: ${JSON.stringify(created('9201'))}`)
+  check(same(created('9201'), { description: '1601', year: '1601', certainty: 'terms:MediumCertainty' }), `Jahr: ${JSON.stringify(created('9201'))}`)
   check(same(created('9202'), { description: 'März 1560 – 12. Juni 1561', notBefore: '1560-03-01', notAfter: '1561-06-12' }), `Zeitraum: ${JSON.stringify(created('9202'))}`)
-  check(same(created('9203'), { description: 'nach 1570', notBefore: '1571-01-01' }), `Offen: ${JSON.stringify(created('9203'))}`)
+  check(same(created('9203'), { description: 'nicht vor 1571', notBefore: '1571-01-01' }), `Offen: ${JSON.stringify(created('9203'))}`)
+  check(same(created('9207'), { description: '1767–1770', startDate: '1767-01-01', endDate: '1770-12-31' }), `Startdatum/Enddatum: ${JSON.stringify(created('9207'))}`)
+  check(same(created('9208'), { description: 'ab 1767', startDate: '1767-01-01' }), `Startdatum kurz: ${JSON.stringify(created('9208'))}`)
   check(same(created('9204'), { description: '12. März 1560', date: '1560-03-12' }), `Excel-Datum: ${JSON.stringify(created('9204'))}`)
   const source = (title: string) => withDates.manifestations.find((record) => JSON.stringify(record.titles).includes(title))
   check(same(source('Druck datiert')?.publication, { label: '1560', startDate: '1560-01-01', endDate: '1560-12-31', publisherName: 'Phalèse' }), `Druck: ${JSON.stringify(source('Druck datiert')?.publication)}`)
-  check(same(source('Druck nur Text')?.publication, { label: 's. l. 1560' }), `Druck nur Text: ${JSON.stringify(source('Druck nur Text')?.publication)}`)
   check(same(source('Handschrift datiert')?.dating, { description: '1585', year: '1585' }), `Handschrift: ${JSON.stringify(source('Handschrift datiert')?.dating)}`)
 }
 
@@ -194,6 +199,28 @@ const bad = importSheets(config, draft, [
 const texts = bad.errors.map((issue) => `${issue.row ?? ''} ${issue.column ?? ''} ${issue.text}`)
 check(texts.some((text) => text.startsWith('2 Teil von') && text.includes('gibtsnicht')), `Verweis ins Leere nicht gemeldet: ${texts.join(' / ')}`)
 check(texts.some((text) => text.startsWith('2 Titel: Sprache')), 'Falsches Sprachkürzel nicht gemeldet')
+
+// Titelsprachen: alle Kuerzel aus MeLODy, deutsche Namen, keine Angabe
+{
+  const tongues = importSheets(config, draft, [
+    {
+      name: 'Werke',
+      rows: [
+        { number: 1, cells: ['Titel', 'Verzeichnisnummer: Nummer', 'Titel: Sprache'] },
+        { number: 2, cells: ['Pater noster', '9301', 'Latein'] },
+        { number: 3, cells: ['Ave', '9302', 'pl'] },
+        { number: 4, cells: ['Ohne', '9303', 'keine Angabe'] },
+        { number: 5, cells: ['Rumänisch', '9304', 'rumänisch'] },
+      ],
+    },
+  ])
+  const titleOf = (number: string) => tongues.draft.works.find((work) => JSON.stringify(work.values.identifiers ?? '').includes(`"${number}"`))?.values.titles
+  check(tongues.errors.length === 0, `Sprachen: ${JSON.stringify(tongues.errors)}`)
+  check(JSON.stringify(titleOf('9301')) === JSON.stringify([{ text: { la: 'Pater noster' } }]), `Sprache als Name: ${JSON.stringify(titleOf('9301'))}`)
+  check(JSON.stringify(titleOf('9302')) === JSON.stringify([{ text: { pl: 'Ave' } }]), `Sprache außerhalb der Auswahl: ${JSON.stringify(titleOf('9302'))}`)
+  check(JSON.stringify(titleOf('9303')) === JSON.stringify([{ text: { '@none': 'Ohne' } }]), `Keine Angabe: ${JSON.stringify(titleOf('9303'))}`)
+  check(JSON.stringify(titleOf('9304')) === JSON.stringify([{ text: { ro: 'Rumänisch' } }]), `Rumänisch: ${JSON.stringify(titleOf('9304'))}`)
+}
 check(texts.some((text) => text.startsWith('2 ') && text.includes('Es fehlt: Titel')), 'Fehlender Titel nicht gemeldet')
 check(texts.some((text) => text.startsWith('4 ') && text.includes('doppelt')), 'Doppelte Nummer nicht gemeldet')
 check(bad.notes.some((note) => note.includes('Quatsch')), 'Unbekannte Spalte nicht gemeldet')

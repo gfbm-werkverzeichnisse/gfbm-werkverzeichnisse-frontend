@@ -41,7 +41,7 @@ function guideLines(label: string, sheets: SheetDef[]): { text: string; style?: 
     { text: '• Verweise auf andere Datensätze gehen über Name, Verzeichnisnummer, Sigle oder ID. Personen, Orte, Institutionen, Besetzungen und Literatur, die es noch nicht gibt, werden beim Import angelegt.' },
     { text: '• Was es schon gibt (gleiche Nummer oder Sigle, gleicher Name, oder ohne Nummer mit genau denselben Angaben), wird übersprungen und nicht verändert. Dieselbe Datei zweimal hochzuladen legt also nichts doppelt an.' },
     { text: '• Bei Werken stehen die Angaben zur ersten Fassung in den Spalten „Fassung: …“.' },
-    { text: '• Datierungen wie im Formular: „Datum“ als 1560, 3.1560 oder 12.3.1560. Für einen Zeitraum dessen Ende unter „Bis“, „offen“, wenn nur der Beginn bekannt ist. „Wie in der Literatur“ ist der Text, etwa „um 1601“; leer wird er aus dem Datum gebildet.' },
+    { text: '• Datierungen wie im Formular: „Datum“ als 1560, 3.1560 oder 12.3.1560. Für eine Datumsspanne deren Ende unter „Bis“, „offen“, wenn nur der Beginn bekannt ist. Unter „Form“ steht, welche Datumsspanne gemeint ist; leer heißt Nicht vor/Nicht nach. Den Text, etwa „12. März 1560“, bildet der Baukasten selbst.' },
     { text: '• Links mit oder ohne https://, etwa www.rism.info.' },
     { text: '' },
     { text: 'Hochladen', style: 'heading' },

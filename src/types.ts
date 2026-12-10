@@ -58,7 +58,6 @@ export interface RawWork {
   titles: RawTitle[]
   identifiers?: RawIdentifier[]
   contributors?: RawContributor[]
-  status?: string
   genres?: string[]
   textSources?: string[]
   realisedIn?: string[]
@@ -210,7 +209,6 @@ export interface Work {
   versions: string[]
   // Die Expression des Werks, Träger von Tonart, Incipit und so weiter
   expression: Expression | null
-  status: string | null
   sameAs: string[]
   notes: RawNote[]
 }
