@@ -48,13 +48,13 @@ const MODES: { id: ExpressionMode; name: string; tagline: string; description: s
     id: 'auto',
     name: 'Automatisch',
     tagline: 'Jedes Werk bekommt eine Fassung',
-    description: 'Zu jedem neuen Werk entsteht sofort eine Fassung, die Titel und Sprache übernimmt. Weitere Fassungen, etwa Bearbeitungen, lassen sich jederzeit ergänzen.',
+    description: 'Zu jedem neuen Werk entsteht sofort eine Fassung, die Titel und Sprache übernimmt. Weitere Fassungen lassen sich jederzeit ergänzen.',
   },
   {
     id: 'manual',
     name: 'Von Hand',
     tagline: 'Volle Kontrolle',
-    description: 'Fassungen entstehen nur, wenn du sie anlegst. Die Prüfung meldet Werke ohne Fassung und kann sie nachträglich ergänzen.',
+    description: 'Fassungen müssen manuell angelegt werden.',
   },
 ]
 

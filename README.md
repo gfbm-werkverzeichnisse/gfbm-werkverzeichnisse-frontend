@@ -14,7 +14,8 @@ Dieser Code dient allen Werkverzeichnissen: Jedes Projekt-Repo aus der Vorlage b
 über `.github/workflows/website.yml` seine eigene Seite. Spalten, Filter und Angaben auf
 der Werkseite richten sich nach der Einrichtung (`baukasten.json`) und den Daten
 (`src/siteFields.ts`): Was die Einrichtung nicht vorsieht oder nirgends eingetragen ist,
-erscheint nicht. Lasso zeigt so Stimmen, Textdichter und Ausgaben, ein Verzeichnis mit
+erscheint nicht. Was dann noch erscheint, lässt sich in der Verwaltung unter „Darstellung“
+einzeln abschalten (`src/display.ts`, gespeichert in `baukasten.json` unter `display`). Lasso zeigt so Stimmen, Textdichter und Ausgaben, ein Verzeichnis mit
 Instrumentalmusik Gattung, Besetzung und Entstehung. Bereiche ohne Einträge (etwa Quellen)
 fallen ebenso weg.
 

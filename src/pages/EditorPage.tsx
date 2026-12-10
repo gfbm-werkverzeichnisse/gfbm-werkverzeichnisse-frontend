@@ -3,10 +3,12 @@ import { useSearchParams } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Checkbox from '@mui/material/Checkbox'
 import Collapse from '@mui/material/Collapse'
 import CircularProgress from '@mui/material/CircularProgress'
 import Container from '@mui/material/Container'
 import Divider from '@mui/material/Divider'
+import FormControlLabel from '@mui/material/FormControlLabel'
 import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
 import Tab from '@mui/material/Tab'
@@ -14,11 +16,14 @@ import Tabs from '@mui/material/Tabs'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
+import FileUploadOutlinedIcon from '@mui/icons-material/FileUploadOutlined'
 import { useAuth } from '../authContext.ts'
 import { ExternalLink } from '../components/ExternalLink.tsx'
 import { buildFiles, changedFiles, changedRecords, CONFIG_FILE, configForDraft, configFromText, configText, createMissingExpressions, DATA_FILES, draftFromFiles, runChecks, usageOf, type Check, type Draft } from '../baukasten/generate.ts'
 import { closeBranch, createClient, DEFAULT_TARGET, discardRemote, history, mergePull, openRemote, projectKey, publish, pullStatus, saveRemote, type HistoryEntry, type PullStatus, type RemoteState } from '../baukasten/github.ts'
 import { withEntity, type Config, type EntityKey } from '../baukasten/model.ts'
+import { configuredIn, DISPLAY_GROUPS } from '../display.ts'
 import { CheckList, DataWorkspace } from './DataWorkspace.tsx'
 import { ImportPanel } from './ImportPanel.tsx'
 import { BuildingBlocksStep, FieldsStep } from './SetupControls.tsx'
@@ -483,7 +488,58 @@ function SetupPanel({ config, draft, onConfig }: { config: Config; draft: Draft;
   )
 }
 
-type EditorTab = 'daten' | 'import' | 'einrichtung' | 'export'
+// Was die Website zeigt (display.ts). Gespeichert in baukasten.json wie die Einrichtung.
+function DisplayPanel({ config, onConfig }: { config: Config; onConfig: (next: Config) => void }) {
+  const toggle = (key: string, on: boolean) => {
+    // Nur Ausgeschaltetes wird gespeichert, damit Neues von selbst erscheint.
+    const display = Object.fromEntries(Object.entries({ ...config.display, [key]: on }).filter(([, value]) => value === false))
+    onConfig({ ...config, display: Object.keys(display).length > 0 ? display : undefined })
+  }
+  return (
+    <Stack spacing={4}>
+      <Typography variant="body2" color="text.secondary">
+        Was die Website zeigt. Eine Angabe erscheint nur, wenn sie hier eingeschaltet ist, die Einrichtung das Feld vorsieht und es Einträge gibt. Wirksam wird die Auswahl nach dem
+        Veröffentlichen.
+      </Typography>
+      {DISPLAY_GROUPS.map((group) => (
+        <Box component="section" key={group.id}>
+          <Typography variant="h6" component="h3">
+            {group.title}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            {group.fixed}
+          </Typography>
+          <Box sx={{ display: 'grid', columnGap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))' } }}>
+            {group.options.map((option) => {
+              const available = configuredIn(config, option.requires ?? [])
+              return (
+                <FormControlLabel
+                  key={option.key}
+                  disabled={!available}
+                  control={<Checkbox size="small" checked={available && config.display?.[option.key] !== false} onChange={(event) => toggle(option.key, event.target.checked)} />}
+                  label={
+                    available ? (
+                      option.label
+                    ) : (
+                      <>
+                        {option.label}{' '}
+                        <Typography component="span" variant="caption" color="text.secondary">
+                          (in der Einrichtung aus)
+                        </Typography>
+                      </>
+                    )
+                  }
+                />
+              )
+            })}
+          </Box>
+        </Box>
+      ))}
+    </Stack>
+  )
+}
+
+type EditorTab = 'daten' | 'import' | 'einrichtung' | 'darstellung' | 'export'
 
 // Nur was beim Speichern zaehlt. Es gilt das Uebernommene, ein offenes Formular noch nicht.
 function SaveChecks({ errors, onFix }: { errors: Check[]; onFix: () => void }) {
@@ -648,10 +704,12 @@ export function EditorPage({ setup, onName }: { setup: string; onName: (name: st
           </Paper>
           <Box sx={{ minWidth: 0 }}>
             <Tabs value={tab} onChange={(_, value: EditorTab) => setTab(value)} aria-label="Bereiche der Verwaltung" sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
-              <Tab value="daten" label="Daten" />
-              <Tab value="import" label="Import" />
               <Tab value="einrichtung" label="Einrichtung" />
-              <Tab value="export" label="Export" />
+              <Tab value="daten" label="Daten" />
+              <Tab value="darstellung" label="Darstellung" />
+              {/* Import und Export rechts, als Werkzeuge neben den Bereichen */}
+              <Tab value="import" label="Import" icon={<FileUploadOutlinedIcon fontSize="small" />} iconPosition="start" sx={{ ml: 'auto', minHeight: 48 }} />
+              <Tab value="export" label="Export" icon={<FileDownloadOutlinedIcon fontSize="small" />} iconPosition="start" sx={{ minHeight: 48 }} />
             </Tabs>
             {/* Bleiben geladen, damit ein offenes Formular oder eine Import-Vorschau den Wechsel uebersteht. */}
             <Box hidden={tab !== 'daten'}>
@@ -663,6 +721,7 @@ export function EditorPage({ setup, onName }: { setup: string; onName: (name: st
             <Box hidden={tab !== 'einrichtung'}>
               <SetupPanel config={config} draft={draft} onConfig={(next) => setProject({ draft, config: next })} />
             </Box>
+            {tab === 'darstellung' && <DisplayPanel config={config} onConfig={(next) => setProject({ draft, config: next })} />}
             {/* Nur berechnen, wenn jemand hinschaut: Bei grossen Verzeichnissen kostet das Zeit. */}
             {tab === 'export' && <ExportPanel config={config} draft={draft} />}
           </Box>

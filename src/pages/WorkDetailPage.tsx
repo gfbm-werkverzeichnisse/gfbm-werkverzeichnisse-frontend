@@ -31,7 +31,7 @@ import { SourceChip } from '../components/SourceChip.tsx'
 import { RismBadge } from '../components/SourceRism.tsx'
 import { SourceTitlePage, TextWithSourceLinks } from '../components/SourceText.tsx'
 import { authorOrSourceLabel, AuthorOrSourceText } from '../helpers.tsx'
-import { configured } from '../siteFields.ts'
+import { displayed } from '../siteFields.ts'
 import type { Expression, RawNote, Work, WorkInSource } from '../types.ts'
 import {
   catalogue,
@@ -366,59 +366,59 @@ export function WorkDetailPage() {
             gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' },
           }}
         >
-          {work.variantTitles.length > 0 && (
+          {displayed('work.variantTitles') && work.variantTitles.length > 0 && (
             <Box sx={{ gridColumn: '1 / -1' }}>
               <Fact label="Weitere Titel" labelWidth={130} value={work.variantTitles.join(' / ')} />
             </Box>
           )}
-          {configured('works.genres') && <Fact label="Gattung" labelWidth={130} value={work.genres.join(', ')} />}
-          <Fact label="Besetzung" labelWidth={130} value={expression?.instrumentation ?? ''} />
-          <Fact label="Sprache" labelWidth={130} value={work.languages.join(', ')} />
-          <Fact label="Stimmen" labelWidth={130} value={work.voiceCounts.join(', ')} />
-          <Fact
-            label="Frühester Druck"
-            labelWidth={130}
-            value={
-              earliestPrints.length > 0 ? (
-                <Stack direction="row" sx={{ gap: 0.5, flexWrap: 'wrap' }}>
-                  {earliestPrints.map((siglum) => (
-                    <SourceChip key={siglum} siglum={siglum} earliest />
-                  ))}
-                </Stack>
-              ) : (
-                ''
-              )
-            }
-          />
-          <Fact label="Tonart" labelWidth={130} value={expression?.key ?? ''} />
-          <Fact label="Metrum" labelWidth={130} value={expression?.meter ?? ''} />
-          <Fact label="Tempo" labelWidth={130} value={expression?.tempo ?? ''} />
-          <Fact label="Dauer" labelWidth={130} value={expression?.duration ?? ''} />
-          <Fact label="Incipit" labelWidth={130} value={expression?.incipitText ?? ''} />
-          <Fact label="Entstehung" labelWidth={130} value={expression?.dateCreated ?? ''} />
-          <Fact label="Entstehungsort" labelWidth={130} value={expression?.placeCreated ?? ''} />
-          <Fact
-            label={authorOrSourceLabel(work.textAuthors.length > 0, work.textSources.length > 0)}
-            labelWidth={130}
-            // Ohne Textdichter und Textprovenienz, etwa bei Instrumentalwerken, faellt die Zeile weg.
-            value={
-              work.textAuthors.length > 0 || work.textSources.length > 0 ? (
-                <AuthorOrSourceText authors={textAuthorLabels(work)} sources={work.textSources} />
-              ) : (
-                ''
-              )
-            }
-          />
-          <Fact
-            label="Ausgaben"
-            labelWidth={130}
-            value={work.citations.length > 0 ? <CitationChips item={work} /> : ''}
-          />
-          <NotesList notes={work.notes} />
+          {displayed('work.genres') && <Fact label="Gattung" labelWidth={130} value={work.genres.join(', ')} />}
+          {displayed('work.instrumentation') && <Fact label="Besetzung" labelWidth={130} value={expression?.instrumentation ?? ''} />}
+          {displayed('work.languages') && <Fact label="Sprache" labelWidth={130} value={work.languages.join(', ')} />}
+          {displayed('work.voiceCounts') && <Fact label="Stimmen" labelWidth={130} value={work.voiceCounts.join(', ')} />}
+          {displayed('work.earliestPrint') && (
+            <Fact
+              label="Frühester Druck"
+              labelWidth={130}
+              value={
+                earliestPrints.length > 0 ? (
+                  <Stack direction="row" sx={{ gap: 0.5, flexWrap: 'wrap' }}>
+                    {earliestPrints.map((siglum) => (
+                      <SourceChip key={siglum} siglum={siglum} earliest />
+                    ))}
+                  </Stack>
+                ) : (
+                  ''
+                )
+              }
+            />
+          )}
+          {displayed('work.key') && <Fact label="Tonart" labelWidth={130} value={expression?.key ?? ''} />}
+          {displayed('work.meter') && <Fact label="Metrum" labelWidth={130} value={expression?.meter ?? ''} />}
+          {displayed('work.tempo') && <Fact label="Tempo" labelWidth={130} value={expression?.tempo ?? ''} />}
+          {displayed('work.duration') && <Fact label="Dauer" labelWidth={130} value={expression?.duration ?? ''} />}
+          {displayed('work.incipit') && <Fact label="Incipit" labelWidth={130} value={expression?.incipitText ?? ''} />}
+          {displayed('work.dateCreated') && <Fact label="Entstehung" labelWidth={130} value={expression?.dateCreated ?? ''} />}
+          {displayed('work.placeCreated') && <Fact label="Entstehungsort" labelWidth={130} value={expression?.placeCreated ?? ''} />}
+          {displayed('work.textAuthorOrSource') && (
+            <Fact
+              label={authorOrSourceLabel(work.textAuthors.length > 0, work.textSources.length > 0)}
+              labelWidth={130}
+              // Ohne Textdichter und Textprovenienz, etwa bei Instrumentalwerken, faellt die Zeile weg.
+              value={
+                work.textAuthors.length > 0 || work.textSources.length > 0 ? (
+                  <AuthorOrSourceText authors={textAuthorLabels(work)} sources={work.textSources} />
+                ) : (
+                  ''
+                )
+              }
+            />
+          )}
+          {displayed('work.editions') && <Fact label="Ausgaben" labelWidth={130} value={work.citations.length > 0 ? <CitationChips item={work} /> : ''} />}
+          {displayed('work.notes') && <NotesList notes={work.notes} />}
         </Box>
 
         <Box sx={{ mt: 3 }}>
-          {relatedParts.length > 0 && (
+          {displayed('work.parts') && relatedParts.length > 0 && (
             <Section
               title={baseWork ? 'Weitere Teile dieses Werks' : 'Teile dieses Werks'}
               count={relatedParts.length}
@@ -430,7 +430,7 @@ export function WorkDetailPage() {
             </Section>
           )}
 
-          {prints.length > 0 && (
+          {displayed('work.prints') && prints.length > 0 && (
             <Section title="Drucke" count={prints.length}>
               <Stack spacing={1}>
                 {prints.map((item, index) => (
@@ -440,7 +440,7 @@ export function WorkDetailPage() {
             </Section>
           )}
 
-          {manuscripts.length > 0 && (
+          {displayed('work.manuscripts') && manuscripts.length > 0 && (
             <Section title="Handschriften" count={manuscripts.length}>
               <Stack spacing={1}>
                 {manuscripts.map((item, index) => (
@@ -450,7 +450,7 @@ export function WorkDetailPage() {
             </Section>
           )}
 
-          {versions.length > 0 && (
+          {displayed('work.versions') && versions.length > 0 && (
             <Section title="Fassungen" count={versions.length}>
               <Box sx={{ overflowX: 'auto' }}>
                 <VersionsTable versions={versions} />

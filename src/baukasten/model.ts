@@ -20,8 +20,6 @@ export interface Option {
   label: string
 }
 
-// Nur Begriffe, die in den vorhandenen Daten belegt sind. Das MeLODy-Vokabular kennt
-// mehr; die vollstaendigen Listen liegen nicht im Repository.
 const LANGUAGES: Option[] = [
   { value: 'terms:Latin', label: 'Latein' },
   { value: 'terms:Italian', label: 'Italienisch' },
@@ -187,7 +185,7 @@ export const ENTITIES: EntityDef[] = [
     label: 'Werk',
     plural: 'Werke',
     file: 'works.json',
-    blurb: 'Komposition als abstrakte Idee',
+    blurb: 'Eine Komposition als abstrakte Idee.',
     chain: true,
     locked: 'Ohne Werk kein Werkverzeichnis.',
     fields: [
@@ -265,7 +263,7 @@ export const ENTITIES: EntityDef[] = [
     label: 'Quelle',
     plural: 'Quellen',
     file: 'manifestations.json',
-    blurb: 'Druck oder Handschrift',
+    blurb: 'Ein Druck oder eine Handschrift.',
     chain: true,
     fields: [
       { key: 'titles', label: 'Titel', origin: 'melody', required: true, help: 'Name des Drucks oder Bezeichnung der Handschrift.', input: titles(false, 1) },
@@ -307,7 +305,7 @@ export const ENTITIES: EntityDef[] = [
     label: 'Exemplar',
     plural: 'Exemplare',
     file: 'items.json',
-    blurb: 'Ein physisches Exemplar',
+    blurb: 'Ein physisches Exemplar.',
     chain: true,
     requires: 'manifestations',
     fields: [
@@ -399,7 +397,7 @@ export const ENTITIES: EntityDef[] = [
     label: 'Literatur',
     plural: 'Literatur',
     file: 'bibliography.json',
-    blurb: 'Literatur, Ausgaben und ihre Bände.',
+    blurb: 'Literatur und Ausgaben.',
     fields: [
       { key: 'abbreviation', label: 'Sigel', origin: 'melody', required: true, help: 'Kurzform, unter der zitiert wird.', input: { kind: 'text' } },
       { key: 'genre', label: 'Art', origin: 'melody', help: 'Art der Publikation.', input: { kind: 'select', options: [{ value: 'terms:Book', label: 'Buch' }] } },
@@ -429,6 +427,8 @@ export interface Config {
   // Schluessel: "works.genres" und "manifestations.contents.voices"
   fields: Record<string, boolean>
   expressionMode: ExpressionMode
+  // Was die Website zeigt, siehe src/display.ts. Nur Ausgeschaltetes steht hier, als false.
+  display?: Record<string, boolean>
 }
 
 export type PresetId = 'lasso' | 'lebeau' | 'blank'

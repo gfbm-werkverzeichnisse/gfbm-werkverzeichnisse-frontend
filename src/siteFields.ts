@@ -1,23 +1,27 @@
 // Was die Website von einem Werkverzeichnis zeigt: nur, was die Einrichtung (baukasten.json)
 // vorsieht und was in den Daten auch vorkommt. Lasso zeigt so Stimmen, Textdichter und
 // Ausgaben, ein Verzeichnis mit Instrumentalwerken dafuer Gattung, Besetzung und Entstehung.
-// Spalten der Werkliste, Filter und Werkseite richten sich danach.
+// Spalten der Werkliste, Filter und Werkseite richten sich danach und nach der Darstellung,
+// die die Verwaltung einstellt (display.ts).
 
 import setup from './data/baukasten.json'
-import type { Config, EntityKey } from './baukasten/model.ts'
 import { getWorkSources, works } from './catalogueData.ts'
+import { configuredIn, displayedIn, type SetupView } from './display.ts'
 import type { Work } from './types.ts'
 
 // Ohne baukasten.json (die Beispieldaten der Vorlage) steht dort null.
-const config = setup as unknown as Pick<Config, 'entities' | 'fields'> | null
+const config = setup as unknown as SetupView | null
 
 // Sieht die Einrichtung eines davon vor? "works.genres" ist ein Feld, "manifestations" ein
 // Baustein. Ohne Einrichtung gilt alles als vorgesehen.
 export function configured(...keys: string[]): boolean {
-  if (!config?.fields) {
-    return true
-  }
-  return keys.some((key) => (key.includes('.') ? Boolean(config.fields[key]) : config.entities?.[key as EntityKey] !== false))
+  return configuredIn(config, keys)
+}
+
+// Schaltet die Darstellung es ein (und sieht die Einrichtung es vor)? Schluessel aus
+// display.ts, etwa "columns.genres" oder "work.key".
+export function displayed(key: string): boolean {
+  return displayedIn(config, key)
 }
 
 const some = (test: (work: Work) => boolean) => works.some(test)

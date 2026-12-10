@@ -37,7 +37,7 @@ import { collectDistinct, hasActiveFilters, searchWorks, type WorksFilters } fro
 import { Highlight } from '../search/Highlight.tsx'
 import { WorksGridToolbar } from '../search/WorksGridToolbar.tsx'
 import { WorksSearchBar } from '../search/WorksSearchBar.tsx'
-import { shown } from '../siteFields.ts'
+import { displayed, shown } from '../siteFields.ts'
 
 interface Siglum {
   siglum: string
@@ -171,16 +171,17 @@ function SiglaCell<T extends { siglum: string }>({
 // Spalten nur fuer das, was die Einrichtung vorsieht und in den Daten vorkommt (siteFields.ts):
 // bei Lasso Stimmen, Textdichter und Ausgaben, bei Instrumentalmusik Gattung, Besetzung und
 // Entstehung.
+// Dazu die Darstellung aus der Verwaltung (display.ts).
 const SHOWN_COLUMNS: Partial<Record<keyof Row, boolean>> = {
-  genres: shown.genres,
-  instrumentation: shown.instrumentation,
-  dateCreated: shown.dateCreated,
-  voiceCounts: shown.voices,
-  prints: shown.prints,
-  textAuthorOrSource: shown.textAuthors || shown.textSources,
-  editions: shown.editions,
-  languages: shown.languages,
-  siglaText: shown.manuscripts,
+  genres: shown.genres && displayed('columns.genres'),
+  instrumentation: shown.instrumentation && displayed('columns.instrumentation'),
+  dateCreated: shown.dateCreated && displayed('columns.dateCreated'),
+  voiceCounts: shown.voices && displayed('columns.voiceCounts'),
+  prints: shown.prints && displayed('columns.prints'),
+  textAuthorOrSource: (shown.textAuthors || shown.textSources) && displayed('columns.textAuthorOrSource'),
+  editions: shown.editions && displayed('columns.editions'),
+  languages: shown.languages && displayed('columns.languages'),
+  siglaText: shown.manuscripts && displayed('columns.siglaText'),
 }
 
 function createColumns(onToggle: (workId: string) => void, query: string): GridColDef<Row>[] {

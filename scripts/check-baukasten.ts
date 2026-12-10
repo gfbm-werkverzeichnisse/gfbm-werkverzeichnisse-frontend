@@ -30,6 +30,7 @@ import {
 } from '../src/baukasten/generate.ts'
 import { datingValues, melodyDateProblem, proposedText, readDating, type Dating } from '../src/baukasten/imprint.ts'
 import { configFromPreset, ENTITIES, ENTITY_KEYS, PRESETS, type Config } from '../src/baukasten/model.ts'
+import { configuredIn, DISPLAY_GROUPS, displayedIn } from '../src/display.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // Die Vorlage liegt als Geschwisterordner neben diesem Projekt, unter neuem oder altem Namen.
@@ -377,6 +378,21 @@ rmSync(scratch, { recursive: true, force: true })
   check(melodyDateProblem({ year: '999' }) !== undefined, 'Dreistelliges Jahr gilt als gültig')
   check(runChecks(config, draft).filter((entry) => entry.level === 'error').length === 0, 'Gültige Daten melden Fehler')
   runScripts('datierung', config, draft)
+}
+
+// Darstellung (display.ts): jede Bedingung nennt ein Feld oder einen Baustein, den es gibt.
+{
+  const known = new Set<string>([...ENTITY_KEYS, ...ENTITIES.flatMap((entity) => entity.fields.flatMap((field) => [`${entity.key}.${field.key}`, ...('parts' in field.input && field.input.parts ? field.input.parts.map((part) => `${entity.key}.${field.key}.${part.key}`) : [])]))])
+  for (const option of DISPLAY_GROUPS.flatMap((group) => group.options)) {
+    for (const key of option.requires ?? []) {
+      check(known.has(key), `Darstellung ${option.key}: ${key} gibt es in der Einrichtung nicht`)
+    }
+  }
+  const lasso = configFromPreset('lasso')
+  check(displayedIn(lasso, 'columns.voiceCounts'), 'Darstellung: Stimmen fehlen bei Lasso')
+  check(!displayedIn({ ...lasso, display: { 'columns.voiceCounts': false } }, 'columns.voiceCounts'), 'Darstellung: Ausgeschaltetes erscheint')
+  check(!displayedIn({ ...lasso, entities: { ...lasso.entities, manifestations: false } }, 'work.prints'), 'Darstellung: Drucke ohne Baustein Quellen')
+  check(configuredIn(null, ['works.genres']), 'Darstellung: ohne Einrichtung gilt nicht alles')
 }
 
 if (failures.length > 0) {

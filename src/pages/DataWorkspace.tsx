@@ -13,6 +13,7 @@ import Tabs from '@mui/material/Tabs'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import AddIcon from '@mui/icons-material/Add'
+import CloseIcon from '@mui/icons-material/Close'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined'
 import { FieldEditor, type EditorContext } from '../baukasten/FieldEditor.tsx'
 import {
@@ -472,9 +473,16 @@ export function DataWorkspace({ config, draft, onDraft, onSample, showFiles, tar
         {editing ? (
           // Je Datensatz ein frisches Formular, damit nichts Unfertiges hinueberwandert.
           <Paper key={String(editing.entity === 'works' ? editing.work.id : editing.record['@id'])} variant="outlined" sx={{ p: 2 }}>
-            <Typography variant="h6" component="h3" sx={{ mb: 2 }}>
-              {editing.isNew ? `${current.label} anlegen` : `${current.label} bearbeiten`}
-            </Typography>
+            {/* Abbrechen auch oben, ohne ans Ende eines langen Formulars zu scrollen. Die Kopfzeile
+                bleibt beim Scrollen stehen. */}
+            <Stack direction="row" spacing={1} sx={{ mb: 2, mx: -2, mt: -2, px: 2, pt: 2, pb: 1, alignItems: 'flex-start', position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper', borderTopLeftRadius: 'inherit', borderTopRightRadius: 'inherit' }}>
+              <Typography variant="h6" component="h3" sx={{ flexGrow: 1 }}>
+                {editing.isNew ? `${current.label} anlegen` : `${current.label} bearbeiten`}
+              </Typography>
+              <IconButton color="error" aria-label="Abbrechen" title="Abbrechen" onClick={() => setEditing(null)} sx={{ mt: -0.5, mr: -0.5 }}>
+                <CloseIcon />
+              </IconButton>
+            </Stack>
             {editing.entity === 'works' ? (
               <WorkForm work={editing.work} config={config} context={context} onChange={(work) => setEditing({ ...editing, work })} />
             ) : (
